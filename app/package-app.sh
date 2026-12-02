@@ -144,4 +144,8 @@ cat > "$ROOT/build/latest.json" <<JSON
   "notes": $NOTES_JSON
 }
 JSON
+# Signing registers the bundle with Launch Services again; Finder's "Open With"
+# lists only the installed Luftbro.
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+  -u "$APP" 2>/dev/null || true
 echo "Built $ZIP ($(du -h "$ZIP" | cut -f1)) and latest.json (build $BUILD)"
