@@ -100,4 +100,8 @@ PLIST
 xattr -cr "$OUT" 2>/dev/null || true
 codesign -s - --force --deep "$OUT"
 codesign --verify --verbose=1 "$OUT"
+# Finder's "Open With" lists every Luftbro.app Launch Services has seen; only
+# the installed one belongs there. Launching a build registers it again.
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+  -u "$OUT" 2>/dev/null || true
 echo "Built $OUT"
