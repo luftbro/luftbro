@@ -116,7 +116,9 @@ the same spot. The audio menu also has *Downmix to Stereo*.
 
 Text subtitles work: SRT, ASS and WebVTT inside the file, and `.srt` files next
 to the video or in a subfolder like `Eng/` or `Subs/`, also when they're named
-by language only, as in `Subs/English.srt` or `Subs/SDH.eng.srt`. Blu-ray
+by language only, as in `Subs/English.srt` or `Subs/SDH.eng.srt`. A film alone
+in its folder also gets a subtitle file named for another release of it, like
+`Film.2026.WEB-DL-English.srt` next to `Film.2026.WEBRip.mp4`. Blu-ray
 picture subtitles (PGS) work too: they're read as text with the OCR built into
 macOS, which takes about ten seconds the first time for each file.
 

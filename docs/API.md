@@ -91,9 +91,11 @@ Files are chosen natively (open panel / drag & drop); the app sends the path.
   or in a subfolder (a 2–3 letter folder name gives the language), any file in
   `Subs/movie/`, and, when the video is alone in its folder, every file in a
   `Subs` / `Subtitles` folder named by language only (`English.srt`,
-  `SDH.eng.srt`, `Forced.eng.srt`). Language (2-letter where one exists),
-  title ("SDH", "Canadian") and forced come from the name; exact copies are
-  listed once.
+  `SDH.eng.srt`, `Forced.eng.srt`) and every file next to it that starts with
+  the video's first word (another release's subtitles:
+  `Film.2026.WEB-DL-English.srt` beside `Film.2026.WEBRip.mp4`). Language
+  (2-letter where one exists), title ("SDH", "Canadian") and forced come from
+  the name; exact copies are listed once.
 - audio `mode`: `"copy"` or `"transcode"`.
 - subtitle `mode`: `"soft"` (text, toggleable), `"ocr"` (picture subtitles, PGS, shown as text:
   recognised with macOS Vision on first use, ~10 s per film, then cached — no re-encode) or
