@@ -155,7 +155,7 @@ struct DarkScreenSwitch: View {
 private struct DarkScreenExplainer: View {
     static let lines = [
         "While a film plays on the TV, the Mac's screen goes dark a couple of seconds after it starts, so it doesn't light up the room. The film keeps playing.",
-        "Space, the arrow keys and the media keys still work, and the screen stays dark. Move the mouse to bring it back. Press Play, or leave the Mac alone for 15 seconds with Luftbro in front, and it goes dark again.",
+        "Space, the arrow keys and the media keys still work, and the screen stays dark. Move the mouse or press any other key to bring it back. Press Play, or leave the Mac alone for 15 seconds with Luftbro in front, and it goes dark again.",
         "Switched off, the screen dims and turns off as your Mac's own settings say.",
     ]
     static let shortcut = "⇧⌘D switches it from anywhere in Luftbro."

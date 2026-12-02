@@ -358,8 +358,11 @@ buttons (−10 / +30) use the same path. The Playback menu lists all skips.
   the built-in backlight at 0 through DisplayServices, with the display kept
   awake so the playback keys reach the app instead of waking it (a sleeping
   screen swallows that key). The mouse, a click (swallowed) or another key
-  restores it; Play after a pause, or 15 s idle with Luftbro in front, darkens
-  it again after a 2.5 s notice. While dark the poll runs every 5 s. A helper,
+  restores it, modifiers included except ⌘ (half of ⌘← / ⌘→ and ⌘↑ / ⌘↓);
+  keys in other apps through the system's time since the last key-down or
+  modifier change, checked every 0.25 s while dark: no Input Monitoring
+  needed; Play after a pause, or 15 s idle with Luftbro in front, darkens it
+  again after a 2.5 s notice. While dark the poll runs every 5 s. A helper,
   the app's own executable with `--restore-brightness-after <pid>`, sets the
   brightness back if the app ends while dark. A connection lost
   anyway (Wi-Fi drop, the lid) is retried from the TV's last reported position

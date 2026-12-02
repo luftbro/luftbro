@@ -117,8 +117,8 @@ a window on the Mac instead, with its own picture and sound controls.
 
 A couple of seconds after a film starts on the TV, the Mac's screen goes black,
 so it doesn't light up the room. It isn't asleep, so Space, the arrow keys and
-the media keys still work without lighting it up again. Move the mouse and it's
-back. The switch next to the sleep timer turns this off.
+the media keys still work without lighting it up again. Move the mouse or press
+any other key and it's back. The switch next to the sleep timer turns this off.
 
 <p align="center">
   <img src="docs/assets/darken-screen.jpg" width="480" alt="Below the audio and subtitle tiles: the Sleep Timer, and Darken Mac screen with an info button and a switch that is on. The info button's explanation is open: the screen goes dark a couple of seconds after a film starts on the TV, the playback keys still work, and the mouse brings it back">

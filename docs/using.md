@@ -154,10 +154,10 @@ is. The film keeps playing.
 
 The playback keys work in the dark and the screen stays dark: Space, ← / →,
 ⌘← / ⌘→, ⌘↑ / ⌘↓, H / J, M and the media keys. Move the mouse, click, or press
-any other key to bring the screen back. A click in the dark only brings the
-screen back, so nothing gets clicked by accident. Press Play after a pause, or
-leave the Mac alone for 15 seconds with Luftbro in front, and the screen goes
-dark again, with the same notice first.
+any other key, also in another app, to bring the screen back. A click in the
+dark only brings the screen back, so nothing gets clicked by accident. Press
+Play after a pause, or leave the Mac alone for 15 seconds with Luftbro in
+front, and the screen goes dark again, with the same notice first.
 
 The **Darken Mac screen** switch beside the sleep timer (ⓘ explains it) turns
 this on and off, as does *Playback → Darken Mac Screen While Playing on a TV*
