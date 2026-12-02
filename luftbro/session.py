@@ -127,7 +127,8 @@ class Session:
         self._seek_origin = None        # where playback was when it was made
         self._grace_until = None        # waits before this are start-up after play/resume
         self._stale_empty_logged = False
-        self._paused_since = None           # when the current pause began
+        self._quiet_logged = False      # the Apple TV's silence while paused is logged
+        self._paused_since = None          # when the current pause began
         self._history_saved_at = 0.0
         self._history_saved_pos = None      # position of the last save
         self._history_gen = 0               # the newest save; older ones still waiting are dropped
@@ -421,6 +422,13 @@ class Session:
     def _on_playback_info(self, info):
         pb = self.playback
         now = time.time()
+        if "_unanswered" in info:
+            if not self._quiet_logged:
+                self._quiet_logged = True
+                self.telemetry.event("info", "airplay", "Apple TV stopped answering while paused "
+                                     "(its screensaver); keeping the connection")
+            return
+        self._quiet_logged = False
         pb["last_report_at"] = now
         if "_http_status" in info:
             # The TV answered the status poll with an HTTP error: normal for a
@@ -805,7 +813,20 @@ class Session:
     async def resume(self):
         self.user_paused = False
         self._grace_until = time.time() + START_GRACE_S
-        await airplay.send_command("/rate?value=1.000000")
+        try:
+            await airplay.send_command("/rate?value=1.000000")
+        except Exception as e:  # noqa: BLE001
+            # The connection didn't survive the pause (the Apple TV slept):
+            # send the stream again where it was paused, which plays it.
+            position = self.playback["position"]
+            if position is None or self._play_task is None or self._play_task.done() \
+                    or airplay.is_simulated(self.conf):
+                raise
+            self.telemetry.event("warn", "airplay", f"Resume failed ({e}); restarting at {position:.0f} s")
+            self._begin_seek(position)      # the rebuffer at the restart is expected
+            self._paused_at_seek = False    # and it ends playing
+            self._reposition = position
+            self._play_task.cancel()        # _play_until_done reconnects at `position`
 
     def _begin_seek(self, target):
         """The rebuffer that follows a seek is expected, not a stall."""

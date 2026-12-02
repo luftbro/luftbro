@@ -36,5 +36,47 @@ class WaitForMediaToEndTest(unittest.TestCase):
             self.run_poll(iter([100.0, 142.0, 142.0]).__next__)
 
 
+class PausedScreensaverTest(unittest.TestCase):
+    """Paused, the Apple TV's screensaver leaves status polls unanswered: the
+    connection is held, and playing again carries on with it."""
+
+    def poll(self, answers):
+        answers = iter(answers)
+
+        async def get(path, allow_error=True):
+            a = next(answers)
+            if isinstance(a, BaseException):
+                raise a
+            return a
+
+        reports = []
+        airplay.add_playback_listener(reports.append)
+        try:
+            with mock.patch.object(airplay.asyncio, "sleep", mock.AsyncMock()), \
+                    mock.patch.object(airplay._player, "decode_bplist_from_body",
+                                      side_effect=lambda r: airplay._report(r.parsed) or r.parsed):
+                asyncio.run(airplay._wait_for_media_to_end(Player(get)))
+        finally:
+            airplay.remove_playback_listener(reports.append)
+        return reports
+
+    @staticmethod
+    def report(rate):
+        return mock.Mock(code=200, body=b"x", parsed={"duration": 600.0, "position": 50.0, "rate": rate})
+
+    def test_unanswered_polls_while_paused_keep_the_connection(self):
+        silent = TimeoutError("no response to GET /playback-info (HTTP/1.1)")
+        closed = ConnectionLostError("connection was lost")
+        reports = self.poll([self.report(0.0)] + [silent] * 3
+                            + [mock.Mock(code=500, body=b"")] * 12
+                            + [self.report(1.0), closed])
+        self.assertEqual(sum("_unanswered" in r for r in reports), 3)
+        self.assertEqual(reports[-1]["rate"], 1.0)
+
+    def test_unanswered_poll_while_playing_is_a_lost_connection(self):
+        with self.assertRaises(TimeoutError):
+            self.poll([self.report(1.0), TimeoutError("no response")])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -710,6 +710,27 @@ class PlayUntilDoneTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
                 await run
         self.assert_all_closed()
 
+    async def test_resume_on_a_dead_connection_restarts_where_it_was_paused(self):
+        self.no_remote()
+        run = asyncio.ensure_future(self.s._play_until_done(12.0))
+        await self.wait_for_calls(1)
+        self.s.playback["position"] = 321.0
+        self.s.phase = "paused"
+        with mock.patch.object(session_mod.airplay, "send_command",
+                               mock.AsyncMock(side_effect=TimeoutError("no response"))):
+            await self.s.resume()
+        await asyncio.wait_for(run, 2)
+        self.assertEqual(self.devices.play_calls, [(self.URL, 12.0), (self.URL, 321.0)])
+        self.assertIn("Resume failed (no response); restarting at 321 s", self.messages())
+        self.assertFalse(self.s._paused_at_seek)
+        self.assert_all_closed()
+
+    async def test_resume_failure_with_nothing_playing_is_reported(self):
+        with mock.patch.object(session_mod.airplay, "send_command",
+                               mock.AsyncMock(side_effect=TimeoutError("no response"))):
+            with self.assertRaises(TimeoutError):
+                await self.s.resume()
+
     async def test_lost_connection_gives_up_after_the_last_attempt(self):
         from pyatv import exceptions as atv_errors
 

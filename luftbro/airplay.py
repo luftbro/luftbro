@@ -70,6 +70,7 @@ async def _wait_for_media_to_end(self):
     when the TV never starts, reports a player error, or keeps failing.
     """
     started = False
+    paused = False           # the latest report with media had rate 0
     misses = 0
     errors = 0
     loop = asyncio.get_running_loop()
@@ -78,6 +79,14 @@ async def _wait_for_media_to_end(self):
     while True:
         try:
             resp = await self.rtsp.connection.get("/playback-info", allow_error=True)
+        except TimeoutError:
+            # Paused, the Apple TV's screensaver leaves status polls unanswered
+            # (or answers them with errors) but keeps the session: Play carries
+            # on. Hold the connection and keep asking.
+            if not paused:
+                raise
+            _report({"_unanswered": True})
+            continue
         except (RuntimeError, _player.exceptions.ConnectionLostError):
             # The TV closes the connection when playback is stopped there (Menu
             # on the remote): the end. After a silence the connection was lost
@@ -90,7 +99,7 @@ async def _wait_for_media_to_end(self):
         answered = time.time()
         parsed = {}
         if resp.code >= 400:
-            errors += 1
+            errors += 0 if paused else 1
             _report({"_http_status": resp.code})
             if started and errors >= MAX_STATUS_ERRORS:
                 raise _player.exceptions.PlaybackError(
@@ -109,9 +118,10 @@ async def _wait_for_media_to_end(self):
 
         if "duration" in parsed:
             started = True
+            paused = not parsed.get("rate")
             misses = 0
         elif started:
-            misses += 1
+            misses += 0 if paused and resp.code >= 400 else 1
             if misses >= END_AFTER_MISSES:
                 break       # media ended or was stopped on the TV
         elif loop.time() - began > STARTUP_GRACE_S:
