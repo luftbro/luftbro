@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from helpers import HAVE_FFMPEG, SLOW, TempDirMixin, audio_stream, make_media, video_stream
-from luftbro import keyframes, media, ondemand
+from luftbro import hevc, keyframes, media, ondemand
 from test_media_ffmpeg import ffmpeg
 
 
@@ -66,6 +66,35 @@ class FragmentTest(unittest.TestCase):
         f = ondemand.Fragment(*fragment(0, version=0))
         with self.assertRaises(ValueError):
             f.rewrite(1 << 33, sequence=1)
+
+    def test_composition_offsets_are_added(self):
+        """ffmpeg's video trun without offsets (data offset, first sample
+        flags, durations, sizes) gets one per sample; the data offset and the
+        sizes of the boxes around it follow."""
+        payloads = [b"a" * 5, b"bb" * 4, b"c" * 3]
+
+        def make_moof(data_offset):
+            trun = bytes([0]) + (0x000305).to_bytes(3, "big") + len(payloads).to_bytes(4, "big")
+            trun += data_offset.to_bytes(4, "big") + (0x02000000).to_bytes(4, "big")
+            for p in payloads:
+                trun += (1001).to_bytes(4, "big") + len(p).to_bytes(4, "big")
+            tfhd = box("tfhd", bytes([0, 2, 0, 0]) + (1).to_bytes(4, "big"))     # default-base-is-moof
+            traf = box("traf", tfhd + box("tfdt", bytes([1, 0, 0, 0]) + (5000).to_bytes(8, "big"))
+                       + box("trun", trun))
+            return box("moof", box("mfhd", bytes(4) + (1).to_bytes(4, "big")) + traf)
+
+        moof = make_moof(len(make_moof(0)) + 8)
+        f = ondemand.Fragment(moof, box("mdat", b"".join(payloads)))
+        self.assertEqual(f.sample_data(), payloads)
+        self.assertEqual([s["cto"] for s in f.samples()], [None] * 3)
+        f.set_ctos([2002, 0, 1001])
+        again = ondemand.Fragment(bytes(f.data[:f.moof_size]), bytes(f.data[f.moof_size:]))
+        self.assertEqual(len(again.data), len(moof) + 12 + 8 + 5 + 8 + 3)
+        self.assertEqual(int.from_bytes(again.data[:4], "big"), again.moof_size)
+        self.assertEqual([s["cto"] for s in again.samples()], [2002, 0, 1001])
+        self.assertEqual([s["duration"] for s in again.samples()], [1001] * 3)
+        self.assertEqual(again.sample_data(), payloads)
+        self.assertEqual((again.tfdt, again.first_cto), (5000, 2002))
 
 
 class VttTest(unittest.TestCase):
@@ -325,3 +354,105 @@ class Mp4FfmpegTest(FfmpegTest):
         ffmpeg("-i", str(self.clip), "-map", "0:v", "-map", "0:a", "-c", "copy",
                "-movflags", "frag_keyframe+empty_moov+delay_moov", str(frag))   # AC-3 needs delay_moov
         self.assertIsNone(keyframes.video_keyframes(frag))
+
+
+def have_x265():
+    if not HAVE_FFMPEG:
+        return False
+    out = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
+    return "libx265" in out
+
+
+@SLOW
+@unittest.skipUnless(have_x265(), "ffmpeg without libx265")
+class LostCompositionOffsetsTest(TempDirMixin, unittest.TestCase):
+    """An HEVC MP4 with B-frames whose composition offsets were lost in a
+    remux: every frame's presentation time is its decode time. Fast start
+    restores them from the pictures' order."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = Path(__import__("tempfile").mkdtemp(prefix="luftbro-test-"))
+        cls.good = cls.dir / "good.mp4"
+        cls.clip = cls.dir / "clip.mp4"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24000/1001", "-f", "lavfi",
+               "-i", "sine=frequency=440:sample_rate=48000", "-t", "40",
+               "-c:v", "libx265", "-x265-params", "keyint=48:bframes=3:log-level=error",
+               "-tag:v", "hvc1", "-c:a", "aac", str(cls.good))
+        ffmpeg("-i", str(cls.good), "-c", "copy", "-bsf:v", "setts=pts=DTS", str(cls.clip))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def pts(self, path):
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                              "packet=pts_time", "-of", "csv=p=0", str(path)],
+                             capture_output=True, text=True, check=True).stdout.split()
+        return [round(float(x.strip(",")), 3) for x in out]
+
+    def test_presentation_times_restored(self):
+        good = self.pts(self.good)
+        self.assertNotEqual(self.pts(self.clip), good)
+        m = media.probe(self.clip)
+        out = self.make_tempdir()
+        warnings = []
+        with mock.patch.object(ondemand, "AHEAD_SEGMENTS", 1):
+            od = ondemand.OnDemand(m, m.audio[0], None, out, keyframes.video_keyframes(self.clip),
+                                   on_warning=warnings.append)
+            try:
+                od.start(0)
+                od.wait_ready(0)
+                for i in [4, 1] + list(range(od.count)):        # with jumps
+                    od.wait_for(f"/seg_video_{i:05d}.m4s")
+            finally:
+                od.stop()
+        self.assertEqual(warnings, [])
+        self.assertGreater(od.reorder_ticks, 0)
+        whole = out / "all.mp4"
+        whole.write_bytes((out / "init_video.mp4").read_bytes()
+                          + b"".join(p.read_bytes() for p in sorted(out.glob("seg_video_*.m4s"))))
+        restored = [t - ondemand.TIMELINE_OFFSET_S for t in self.pts(whole)]
+        self.assertEqual(len(restored), len(good))
+        for i, (a, b) in enumerate(zip(restored, good)):
+            self.assertAlmostEqual(a, b, delta=0.0015, msg=f"frame {i}")
+
+    def test_source_with_offsets_is_left_alone(self):
+        m = media.probe(self.good)
+        out = self.make_tempdir()
+        od = ondemand.OnDemand(m, m.audio[0], None, out, keyframes.video_keyframes(self.good))
+        try:
+            od.start(0)
+            od.wait_ready(0)
+        finally:
+            od.stop()
+        self.assertEqual(od.reorder_ticks, 0)
+
+    def test_picture_order_counts(self):
+        """POCs from the slice headers match the order ffmpeg's decoder
+        shows the frames in."""
+        out = self.make_tempdir() / "v.mp4"
+        ffmpeg("-i", str(self.good), "-map", "0:v", "-c", "copy",
+               "-movflags", "+empty_moov+default_base_moof+frag_keyframe", str(out))
+        data = out.read_bytes()
+        init, frags, pos = b"", [], 0
+        while pos < len(data):
+            size = int.from_bytes(data[pos:pos + 4], "big")
+            kind = data[pos + 4:pos + 8]
+            if kind in (b"ftyp", b"moov"):
+                init += data[pos:pos + size]
+            elif kind == b"moof":
+                frags.append(data[pos:pos + size])
+            elif kind == b"mdat":
+                frags[-1] = ondemand.Fragment(frags[-1], data[pos:pos + size])
+            pos += size
+        pictures = hevc.Pictures(ondemand.sample_entry_box(init, "hvcC"))
+        self.assertGreater(pictures.reorder, 0)
+        for frag in frags:
+            pocs = pictures.pocs(frag.sample_data())
+            shown, dts = [], 0
+            for s in frag.samples():
+                shown.append(dts + s["cto"])
+                dts += s["duration"]
+            by_poc = sorted(range(len(pocs)), key=pocs.__getitem__)
+            self.assertEqual(by_poc, sorted(range(len(shown)), key=shown.__getitem__))

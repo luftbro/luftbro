@@ -28,6 +28,11 @@ or MOV starts in about a second. Files that are still downloading
 (`movie.mkv.part`) play as well, and Luftbro follows the file when the download
 finishes.
 
+Some HEVC files have lost the times their frames are shown at in an earlier
+remux, so the Apple TV would show them in the order they are stored and the
+picture would jerk. Fast start reads the right order from the video itself and
+puts the times back.
+
 Fast start needs the file's keyframe index, which MKV, WebM, MP4, M4V and MOV
 files have. It doesn't apply to other formats, to files still downloading, or
 when the video has to be re-encoded. Then playback waits for the start to be
