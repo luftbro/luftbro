@@ -55,7 +55,8 @@ final class PlayerSubtitleState {
 }
 
 /// The lines over the picture: bottom centre, lifted above the control bar
-/// while it shows; cues placed at the top stay there.
+/// while it shows; cues placed at the top stay there, below the name of what
+/// plays while that shows.
 struct PlayerSubtitles: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let state: PlayerSubtitleState
@@ -71,6 +72,7 @@ struct PlayerSubtitles: View {
             // About 4 % of the height: a little larger than AVKit's.
             let size = min(52, max(14, geo.size.height * 0.042))
             let margin = geo.size.height * 0.05
+            let titleShown = controls.visible && controls.fullScreen && controls.title != nil
             let bottom = state.lines.filter { !$0.top }
             let top = state.lines.filter(\.top)
             ZStack {
@@ -78,7 +80,8 @@ struct PlayerSubtitles: View {
                     ForEach(top) { cue($0, size: size).frame(maxWidth: geo.size.width * 0.9) }
                     Spacer(minLength: 0)
                 }
-                .padding(.top, margin)
+                // Below the name of what plays while it shows (full screen).
+                .padding(.top, titleShown ? max(margin, PlayerTitle.clearance) : margin)
                 VStack(spacing: size * 0.2) {
                     Spacer(minLength: 0)
                     ForEach(bottom) { cue($0, size: size).frame(maxWidth: geo.size.width * 0.9) }

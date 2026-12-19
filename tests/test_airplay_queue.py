@@ -214,6 +214,40 @@ class QueueEventTest(unittest.IsolatedAsyncioTestCase):
             await q.control("/volume?x=1")
 
 
+class QueueEndTest(unittest.IsolatedAsyncioTestCase):
+    """How wait_until_done tells the TV ending playback from a lost connection."""
+
+    async def run_queue(self, replies, clock=None):
+        """Feed `replies` (playbackInfo dicts or exceptions) to the loop; returns the reports."""
+        q = aq.QueuePlayback(rtsp=None)
+        q.status = mock.AsyncMock(side_effect=replies)
+        reports = []
+        with mock.patch.object(aq.asyncio, "sleep", mock.AsyncMock()), \
+                mock.patch.object(aq.time, "time", side_effect=clock or (lambda: 1000.0)):
+            await q.wait_until_done(reports.append)
+        return reports
+
+    async def test_closed_connection_while_playing_is_the_end(self):
+        # Another app takes the screen: no reconnect, which would take it back.
+        reports = await self.run_queue([dict(TVOS26_PLAYBACK_INFO), RuntimeError("not connected to remote")])
+        self.assertEqual(reports[-1], {"_ended": "it closed the connection 0 s after its last answer"})
+
+    async def test_closed_connection_after_a_silence_is_lost(self):
+        times = iter([1000.0, 1000.0, 1030.0])          # began, the answer, then the Mac slept
+        with self.assertRaises(aq.exceptions.ConnectionLostError) as e:
+            await self.run_queue([dict(TVOS26_PLAYBACK_INFO), aq.exceptions.ConnectionLostError("x")],
+                                 clock=lambda: next(times))
+        self.assertIn("no answer for 30 s", str(e.exception))
+
+    async def test_closed_connection_before_playing_is_an_error(self):
+        with self.assertRaises(RuntimeError):
+            await self.run_queue([{"playbackState": "loading"}, RuntimeError("not connected to remote")])
+
+    async def test_stopped_is_the_end(self):
+        reports = await self.run_queue([dict(TVOS26_PLAYBACK_INFO), {"playbackState": "stopped"}])
+        self.assertEqual(reports[-1], {"_ended": "it reported playback stopped"})
+
+
 class SessionIntegrationTest(TempDirMixin, unittest.TestCase):
     def test_tvos26_reply_drives_session(self):
         tm = Telemetry()

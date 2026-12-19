@@ -456,6 +456,22 @@ class PlaybackStateTest(TempDirMixin, unittest.TestCase):
         self.assertFalse(saved["watched"])
         self.assertGreaterEqual(saved["resume_position"], 100)
 
+    def test_how_the_tv_ended_playback_is_a_warning_mid_film(self):
+        self.play_to(100)
+        self.feed({"_ended": "it closed the connection 1 s after its last answer"}, step=2.0)
+        self.s._playback_ended()
+        self.assertEqual(self.messages("warn"),
+                         ["Apple TV ended playback at 102 s: it closed the connection 1 s after its "
+                          "last answer; its last report, 2 s earlier, said playing"])
+
+    def test_how_the_tv_ended_playback_is_info_at_the_end(self):
+        self.play_to(560)
+        self.feed({"_ended": "it reported no media 5 times in a row"})
+        self.s._playback_ended()
+        self.assertEqual(self.messages("warn"), [])
+        self.assertTrue(any(m.startswith("Apple TV ended playback at 562 s: it reported no media")
+                            for m in self.messages("info")))
+
     def test_playing_to_the_end_is_finished(self):
         self.play_to(560)                    # within the last minute of 600 s
         self.s._playback_ended()
@@ -709,6 +725,27 @@ class PlayUntilDoneTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await run
         self.assert_all_closed()
+
+    async def test_resume_on_a_dead_connection_restarts_where_it_was_paused(self):
+        self.no_remote()
+        run = asyncio.ensure_future(self.s._play_until_done(12.0))
+        await self.wait_for_calls(1)
+        self.s.playback["position"] = 321.0
+        self.s.phase = "paused"
+        with mock.patch.object(session_mod.airplay, "send_command",
+                               mock.AsyncMock(side_effect=TimeoutError("no response"))):
+            await self.s.resume()
+        await asyncio.wait_for(run, 2)
+        self.assertEqual(self.devices.play_calls, [(self.URL, 12.0), (self.URL, 321.0)])
+        self.assertIn("Resume failed (no response); restarting at 321 s", self.messages())
+        self.assertFalse(self.s._paused_at_seek)
+        self.assert_all_closed()
+
+    async def test_resume_failure_with_nothing_playing_is_reported(self):
+        with mock.patch.object(session_mod.airplay, "send_command",
+                               mock.AsyncMock(side_effect=TimeoutError("no response"))):
+            with self.assertRaises(TimeoutError):
+                await self.s.resume()
 
     async def test_lost_connection_gives_up_after_the_last_attempt(self):
         from pyatv import exceptions as atv_errors

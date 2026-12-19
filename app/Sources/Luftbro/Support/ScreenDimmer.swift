@@ -12,8 +12,12 @@ import CoreGraphics
 /// is still black. A helper process puts the brightness back should Luftbro
 /// end while the screen is dark.
 ///
-/// The mouse, a click or a key other than the playback keys (while Luftbro is
-/// in front) brings the screens back, and so does the Mac waking from sleep.
+/// The mouse, a click or a key other than the playback keys brings the
+/// screens back, and so does the Mac waking from sleep. Keys typed into
+/// another app can't be seen without the Input Monitoring permission, but
+/// macOS tells anyone how long ago the last key or modifier went down: while
+/// dark, that is checked a few times a second, and a press Luftbro didn't
+/// receive as a playback key counts as the Mac being used.
 @MainActor
 final class ScreenDimmer {
     static let shared = ScreenDimmer()
@@ -26,10 +30,18 @@ final class ScreenDimmer {
     private var observers: [NSObjectProtocol] = []
     private var movedWindows: [NSWindow] = []
     private var watcher: Process?
+    private var keyCheck: DispatchSourceTimer?
+    /// System uptime of the darkening and of the last playback key Luftbro
+    /// received, to tell those apart from other key presses.
+    private var darkSince: TimeInterval = 0
+    private var lastPlaybackKey: TimeInterval = 0
 
     /// Keys that work in the dark (Space, the arrows with or without ⌘,
     /// H / J, M): pressing them keeps it dark. Media keys aren't key events.
     private static let playbackKeys: Set<UInt16> = [49, 123, 124, 125, 126, 4, 38, 46]
+    /// Left and right ⌘: in Luftbro they are half of a playback shortcut.
+    /// Every other modifier (⇧, ⇪, ⌃, ⌥, fn) brings the screen back.
+    private static let commandKeys: Set<UInt16> = [54, 55]
 
     func darken() {
         guard !isDark else { return }
@@ -43,6 +55,8 @@ final class ScreenDimmer {
         }
         startWatcher()
         watchForReturn()
+        darkSince = ProcessInfo.processInfo.systemUptime
+        startKeyCheck()
         SleepGuard.shared.refresh()
     }
 
@@ -53,6 +67,8 @@ final class ScreenDimmer {
         for (d, b) in savedBrightness { Brightness.set(d, b) }
         savedBrightness = [:]
         stopWatching()
+        keyCheck?.cancel()
+        keyCheck = nil
         watcher?.terminate()
         watcher = nil
         SleepGuard.shared.refresh()
@@ -65,11 +81,16 @@ final class ScreenDimmer {
         if let m = NSEvent.addGlobalMonitorForEvents(matching: mouse, handler: { _ in
             MainActor.assumeIsolated { ScreenDimmer.shared.restore() }
         }) { monitors.append(m) }
-        if let m = NSEvent.addLocalMonitorForEvents(matching: mouse, handler: { event in
-            let type = event.type
+        if let m = NSEvent.addLocalMonitorForEvents(matching: mouse.union(.flagsChanged), handler: { event in
+            let type = event.type, key = event.keyCode
             let swallow = MainActor.assumeIsolated { () -> Bool in
                 let dimmer = ScreenDimmer.shared
                 guard dimmer.isDark else { return false }
+                // ⌘ going down or up belongs to ⌘← / ⌘→ and ⌘↑ / ⌘↓.
+                if type == .flagsChanged, Self.commandKeys.contains(key) {
+                    dimmer.lastPlaybackKey = ProcessInfo.processInfo.systemUptime
+                    return false
+                }
                 dimmer.restore()
                 // A click made in the dark only brings the screen back: it
                 // would land on whatever happens to be under the pointer.
@@ -95,8 +116,36 @@ final class ScreenDimmer {
     /// Every key pressed in Luftbro, from its key monitor (AppDelegate), before
     /// anything handles it: only the playback keys keep the screen dark.
     func keyPressed(_ keyCode: UInt16) {
-        guard isDark, !Self.playbackKeys.contains(keyCode) else { return }
+        guard isDark else { return }
+        guard !Self.playbackKeys.contains(keyCode) else {
+            lastPlaybackKey = ProcessInfo.processInfo.systemUptime
+            return
+        }
         restore()
+    }
+
+    /// Four times a second while dark: the last key press anywhere on the Mac,
+    /// once it is a moment old (Luftbro's own key monitor has seen it by then),
+    /// brings the screens back unless it was a playback key (or ⌘) Luftbro
+    /// received. Media keys aren't key presses here.
+    private func startKeyCheck() {
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + 0.25, repeating: 0.25, leeway: .milliseconds(100))
+        timer.setEventHandler {
+            MainActor.assumeIsolated {
+                let dimmer = ScreenDimmer.shared
+                guard dimmer.isDark else { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                // A key or a modifier (⇧, ⇪, …), whichever went down last.
+                let since = min(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown),
+                                CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .flagsChanged))
+                let pressed = now - since
+                guard since >= 0.1, pressed > dimmer.darkSince, pressed > dimmer.lastPlaybackKey + 0.15 else { return }
+                dimmer.restore()
+            }
+        }
+        timer.resume()
+        keyCheck = timer
     }
 
     private func stopWatching() {

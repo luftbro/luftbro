@@ -10,11 +10,11 @@
 # The app is ad-hoc signed (no Developer ID), so Gatekeeper asks once.
 set -euo pipefail
 
-VERSION="${VERSION:-1.0}"
-PY_VERSION=3.14.10
-PY_RELEASE=20261026
-PY_SHA256=30a18bcb9ab75e485b4bf4e5d783dde165571e7e42c56dff47a2d2c5345183a4
-FFMPEG_VERSION=8.1.3
+VERSION="${VERSION:-1.1}"
+PY_VERSION=3.14.11
+PY_RELEASE=20261211
+PY_SHA256=a1dc7f402ad6c4939b080bf2d63ba9cd2b1a47d33d21402cec1f97c58a5d89f6
+FFMPEG_VERSION=8.1.4
 
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$APP_DIR/.." && pwd)"
@@ -144,4 +144,8 @@ cat > "$ROOT/build/latest.json" <<JSON
   "notes": $NOTES_JSON
 }
 JSON
+# Signing registers the bundle with Launch Services again; Finder's "Open With"
+# lists only the installed Luftbro.
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+  -u "$APP" 2>/dev/null || true
 echo "Built $ZIP ($(du -h "$ZIP" | cut -f1)) and latest.json (build $BUILD)"

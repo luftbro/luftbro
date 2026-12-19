@@ -10,7 +10,7 @@ APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$APP_DIR/.." && pwd)"
 OUT="${OUT:-$ROOT/build/Luftbro.app}"     # package-app.sh builds elsewhere
 ICON_CACHE="$APP_DIR/.build/icon"
-VERSION="${VERSION:-1.0}"
+VERSION="${VERSION:-1.1}"
 # Always increasing, also when VERSION stays the same: the updater compares it.
 BUILD="${BUILD:-$(date -u +%Y%m%d%H%M)}"
 
@@ -100,4 +100,8 @@ PLIST
 xattr -cr "$OUT" 2>/dev/null || true
 codesign -s - --force --deep "$OUT"
 codesign --verify --verbose=1 "$OUT"
+# Finder's "Open With" lists every Luftbro.app Launch Services has seen; only
+# the installed one belongs there. Launching a build registers it again.
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+  -u "$OUT" 2>/dev/null || true
 echo "Built $OUT"

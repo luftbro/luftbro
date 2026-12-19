@@ -70,6 +70,7 @@ async def _wait_for_media_to_end(self):
     when the TV never starts, reports a player error, or keeps failing.
     """
     started = False
+    paused = False           # the latest report with media had rate 0
     misses = 0
     errors = 0
     loop = asyncio.get_running_loop()
@@ -78,19 +79,29 @@ async def _wait_for_media_to_end(self):
     while True:
         try:
             resp = await self.rtsp.connection.get("/playback-info", allow_error=True)
+        except TimeoutError:
+            # Paused, the Apple TV's screensaver leaves status polls unanswered
+            # (or answers them with errors) but keeps the session: Play carries
+            # on. Hold the connection and keep asking.
+            if not paused:
+                raise
+            _report({"_unanswered": True})
+            continue
         except (RuntimeError, _player.exceptions.ConnectionLostError):
             # The TV closes the connection when playback is stopped there (Menu
             # on the remote): the end. After a silence the connection was lost
             # instead (the Mac slept, the network hung): raise, the session
             # reconnects.
-            if time.time() - answered > LOST_AFTER_SILENCE_S:
+            silence = time.time() - answered
+            if silence > LOST_AFTER_SILENCE_S:
                 raise _player.exceptions.ConnectionLostError(
-                    f"connection was lost (no answer for {time.time() - answered:.0f} s)") from None
+                    f"connection was lost (no answer for {silence:.0f} s)") from None
+            _report({"_ended": f"it closed the connection {silence:.0f} s after its last answer"})
             break
         answered = time.time()
         parsed = {}
         if resp.code >= 400:
-            errors += 1
+            errors += 0 if paused else 1
             _report({"_http_status": resp.code})
             if started and errors >= MAX_STATUS_ERRORS:
                 raise _player.exceptions.PlaybackError(
@@ -109,11 +120,15 @@ async def _wait_for_media_to_end(self):
 
         if "duration" in parsed:
             started = True
+            paused = not parsed.get("rate")
             misses = 0
         elif started:
-            misses += 1
+            misses += 0 if paused and resp.code >= 400 else 1
             if misses >= END_AFTER_MISSES:
-                break       # media ended or was stopped on the TV
+                # Media ended or was stopped on the TV.
+                _report({"_ended": f"it reported no media {misses} times in a row"
+                                   + (f" (HTTP {resp.code})" if resp.code >= 400 else "")})
+                break
         elif loop.time() - began > STARTUP_GRACE_S:
             raise _player.exceptions.PlaybackError(
                 f"Apple TV did not start playing within {STARTUP_GRACE_S} s"
@@ -231,15 +246,20 @@ def local_address_for(conf):
     return get_local_address_reaching(conf.address)
 
 
+# Feature bits of AirPlay video: bit 0 is AirPlay 1 video (Apple TV, Mac);
+# TVs with AirPlay 2 built in (LG, Samsung) set only bit 4, video over HLS,
+# which is what luftbro serves. Speakers such as Sonos and HomePod set neither.
+VIDEO_FEATURES = 1 << 0 | 1 << 4
+
+
 def plays_video(conf):
-    """AirPlay receivers advertising video playback (feature bit 0), excluding
-    this machine itself. Filters out speakers such as Sonos/HomePod."""
+    """AirPlay receivers advertising video playback, excluding this machine itself."""
     service = conf.get_service(Protocol.AirPlay)
     if service is None:
         return False
     features = service.properties.get("features", "0").split(",")[0]
     try:
-        video = int(features, 16) & 1
+        video = int(features, 16) & VIDEO_FEATURES
     except ValueError:
         video = 0
     return bool(video) and local_address_for(conf) != conf.address

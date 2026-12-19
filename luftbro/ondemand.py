@@ -21,6 +21,8 @@ real decode time of each run's first packet is read from ffmpeg's -debug_ts
 output and added to every fragment's tfdt (plus TIMELINE_OFFSET_S, which keeps
 video decode times - slightly negative at the start because of B-frames - above
 zero). All runs then share one timeline and one init segment per track.
+HEVC that lost its composition offsets in an earlier remux gets them back
+from the pictures' order (hevc.py, OnDemand.restore_order).
 
 Text subtitles are extracted once in the background and cut into WebVTT
 segments along the same plan. Only for copied video; everything else
@@ -39,6 +41,7 @@ import threading
 import time
 from pathlib import Path
 
+from .hevc import Pictures
 from .keyframes import video_keyframes
 from .media import (AUDIO_INIT, AUDIO_PLAYLIST, SUBTITLE_PLAYLIST, VIDEO_INIT, VIDEO_PLAYLIST,
                     audio_plan, bcp47, write_master)
@@ -155,9 +158,31 @@ def init_timescale(init):
     return walk(0, len(init), ["moov", "trak", "mdia", "mdhd"])
 
 
+def sample_entry_box(init, kind):
+    """The body of a box inside the first sample entry of an init segment's
+    single track (e.g. "hvcC"), or None."""
+    def find(start, end, path):
+        for name, pos, size, header in _child_boxes(init, start, end):
+            if name != path[0]:
+                continue
+            body = pos + header
+            if len(path) > 1:
+                return find(body, pos + size, path[1:])
+            # stsd: version/flags and entry count, then the sample entry,
+            # whose child boxes follow its 78 bytes of visual fields.
+            entry = body + 8
+            entry_size = int.from_bytes(init[entry:entry + 4], "big")
+            for child, cpos, csize, cheader in _child_boxes(init, entry + 8 + 78, entry + entry_size):
+                if child == kind:
+                    return bytes(init[cpos + cheader:cpos + csize])
+            return None
+        return None
+    return find(0, len(init), ["moov", "trak", "mdia", "minf", "stbl", "stsd"])
+
+
 class Fragment:
-    """A moof+mdat pair whose decode time (tfdt) and sequence number can be
-    rewritten in place."""
+    """A moof+mdat pair (one track run, as ffmpeg writes them) whose decode
+    time (tfdt), sequence number and composition offsets can be rewritten."""
 
     def __init__(self, moof, mdat):
         self.data = bytearray(moof + mdat)
@@ -166,26 +191,116 @@ class Fragment:
         self.tfdt_version = 0
         self.mfhd_at = None
         self.first_cto = 0
+        self.traf_at = self.trun_at = None
+        self.default_duration = self.default_size = 0
         for kind, pos, size, header in _child_boxes(self.data, 8, self.moof_size):
             if kind == "mfhd":
                 self.mfhd_at = pos + header + 4
             elif kind == "traf":
+                self.traf_at = pos
                 self._traf(pos + header, pos + size)
 
     def _traf(self, start, end):
         for kind, pos, size, header in _child_boxes(self.data, start, end):
             body = pos + header
-            if kind == "tfdt":
+            if kind == "tfhd":
+                flags = int.from_bytes(self.data[body + 1:body + 4], "big")
+                at = body + 8 + (8 if flags & 0x1 else 0) + (4 if flags & 0x2 else 0)
+                if flags & 0x8:
+                    self.default_duration = int.from_bytes(self.data[at:at + 4], "big")
+                    at += 4
+                if flags & 0x10:
+                    self.default_size = int.from_bytes(self.data[at:at + 4], "big")
+            elif kind == "tfdt":
                 self.tfdt_version = self.data[body]
                 self.tfdt_at = body + 4
             elif kind == "trun":
-                flags = int.from_bytes(self.data[body + 1:body + 4], "big")
-                version = self.data[body]
-                at = body + 8 + (4 if flags & 0x1 else 0) + (4 if flags & 0x4 else 0)
-                at += (4 if flags & 0x100 else 0) + (4 if flags & 0x200 else 0) + (4 if flags & 0x400 else 0)
-                if flags & 0x800:
+                self.trun_at = pos
+                samples = self.samples()
+                if samples and samples[0]["cto"] is not None:
+                    self.first_cto = samples[0]["cto"]
+
+    def _trun(self):
+        """(version, flags, sample count, data offset, first sample flags,
+        position of the first sample entry)."""
+        pos = self.trun_at
+        header = 16 if int.from_bytes(self.data[pos:pos + 4], "big") == 1 else 8
+        body = pos + header
+        version = self.data[body]
+        flags = int.from_bytes(self.data[body + 1:body + 4], "big")
+        count = int.from_bytes(self.data[body + 4:body + 8], "big")
+        at = body + 8
+        offset = first_flags = None
+        if flags & 0x1:
+            offset = int.from_bytes(self.data[at:at + 4], "big", signed=True)
+            at += 4
+        if flags & 0x4:
+            first_flags = int.from_bytes(self.data[at:at + 4], "big")
+            at += 4
+        return version, flags, count, offset, first_flags, at
+
+    def samples(self):
+        """Per sample: duration, size, flags and composition offset (None
+        when the trun has none), in decode order."""
+        if self.trun_at is None:
+            return []
+        version, flags, count, _, _, at = self._trun()
+        out = []
+        for _ in range(count):
+            s = {"duration": self.default_duration, "size": self.default_size, "flags": None, "cto": None}
+            for bit, key in ((0x100, "duration"), (0x200, "size"), (0x400, "flags"), (0x800, "cto")):
+                if flags & bit:
                     raw = int.from_bytes(self.data[at:at + 4], "big")
-                    self.first_cto = raw - (1 << 32) if version == 1 and raw >= 1 << 31 else raw
+                    if key == "cto" and version == 1 and raw >= 1 << 31:
+                        raw -= 1 << 32
+                    s[key] = raw
+                    at += 4
+            out.append(s)
+        return out
+
+    def sample_data(self):
+        """Each sample's bytes (the data offset counts from the moof, as with
+        default-base-is-moof)."""
+        _, _, _, offset, _, _ = self._trun()
+        at = offset if offset is not None else self.moof_size + 8
+        out = []
+        for s in self.samples():
+            out.append(bytes(self.data[at:at + s["size"]]))
+            at += s["size"]
+        return out
+
+    def set_ctos(self, ctos):
+        """Give every sample a composition offset: the trun is rebuilt with
+        one per sample, and the boxes around it and the data offset grow
+        with it."""
+        version, flags, count, offset, first_flags, _ = self._trun()
+        if len(ctos) != count:
+            raise ValueError("one composition offset per sample")
+        samples = self.samples()
+        flags |= 0x800
+        body = bytes([1]) + flags.to_bytes(3, "big") + count.to_bytes(4, "big")
+        old_size = int.from_bytes(self.data[self.trun_at:self.trun_at + 4], "big")
+        if old_size == 1:
+            raise ValueError("trun with a 64-bit size")
+        new_size = 8 + len(body) + (4 if offset is not None else 0) + (4 if first_flags is not None else 0)
+        for bit in (0x100, 0x200, 0x400, 0x800):
+            new_size += 4 * count if flags & bit else 0
+        grow = new_size - old_size
+        if offset is not None:
+            body += (offset + grow).to_bytes(4, "big", signed=True)
+        if first_flags is not None:
+            body += first_flags.to_bytes(4, "big")
+        for s, cto in zip(samples, ctos):
+            for bit, key in ((0x100, "duration"), (0x200, "size"), (0x400, "flags")):
+                if flags & bit:
+                    body += s[key].to_bytes(4, "big")
+            body += (cto & 0xFFFFFFFF).to_bytes(4, "big")
+        trun = new_size.to_bytes(4, "big") + b"trun" + body
+        data = self.data
+        moof = bytearray(data[:self.trun_at] + trun + data[self.trun_at + old_size:self.moof_size])
+        for at in (0, self.traf_at):
+            moof[at:at + 4] = (int.from_bytes(moof[at:at + 4], "big") + grow).to_bytes(4, "big")
+        self.__init__(bytes(moof), bytes(data[self.moof_size:]))
 
     @property
     def tfdt(self):
@@ -280,6 +395,7 @@ class Run:
         owner = self.owner
         init = b""
         timescale = None
+        pictures = None
         seg_index = None
         buf = []
         moof = None
@@ -293,6 +409,8 @@ class Run:
                     if kind == "moov":
                         timescale = init_timescale(init)
                         owner.save_init(track, init)
+                        if track == "v":
+                            pictures = owner.pictures(init)
                     continue
                 if kind == "moof":
                     moof = box
@@ -303,8 +421,11 @@ class Run:
                 moof = None
                 if not self.ready[track].wait(10) or track not in self.first_dts or not timescale:
                     raise RuntimeError(f"no timestamps from ffmpeg for the {track} track")
+                # The restored order shows each frame `delay` later than the
+                # file's timestamps, which the segment plan is made from.
+                delay = owner.restore_order(pictures, frag) if pictures else 0
                 dts = frag.tfdt + self.first_dts[track]
-                pts_s = (dts + frag.first_cto) / timescale
+                pts_s = (dts + frag.first_cto - delay) / timescale
                 index = owner.segment_of(pts_s)
                 if track not in self.first_pts:
                     self.first_pts[track] = pts_s
@@ -394,6 +515,13 @@ class OnDemand:
         self._wait_ms = collections.deque(maxlen=200)
         self.restarts = 0                   # ffmpeg restarted for a jump
         self.inits = {}
+        # Composition offsets the file lacks (hevc.py): None while unknown,
+        # then 0 (it has them, or needs none) or the delay restored frames
+        # are shown with, in video ticks. Fragments in natural order count
+        # towards deciding it needs none.
+        self.reorder_ticks = None
+        self._natural_fragments = 0
+        self._order_warned = False
         self.subs_ready = threading.Event()
         self._stopped = False
         self.failed_reason = None
@@ -463,6 +591,65 @@ class OnDemand:
             self.on_warning(line)
         except Exception:  # noqa: BLE001
             pass
+
+    # Frame order ---------------------------------------------------------
+
+    def pictures(self, init):
+        """A reader of the video's picture order, for HEVC that may need its
+        presentation times restored; None otherwise."""
+        if self.media.video_codec != "hevc" or self.reorder_ticks == 0:
+            return None
+        hvcc = sample_entry_box(init, "hvcC")
+        try:
+            pictures = Pictures(hvcc) if hvcc else None
+        except (ValueError, KeyError, IndexError):
+            return None
+        if pictures is not None and pictures.reorder == 0:
+            self.reorder_ticks = 0
+            return None
+        return pictures
+
+    def restore_order(self, pictures, frag):
+        """Give a video fragment without composition offsets the ones its
+        pictures' order calls for. Returns the delay that adds to every
+        frame (video ticks), or 0 when the fragment is left as it is."""
+        if self.reorder_ticks == 0:
+            return 0
+        samples = frag.samples()
+        if any(s["cto"] for s in samples):
+            self.reorder_ticks = 0
+            return 0
+        if len(samples) < 2 and self.reorder_ticks is None:
+            return 0
+        try:
+            pocs = pictures.pocs(frag.sample_data())
+        except (ValueError, KeyError, IndexError) as e:
+            if not self._order_warned:
+                self._order_warned = True
+                self.warn(f"fast start: frame order unreadable ({e})")
+            return 0
+        order = sorted(range(len(pocs)), key=pocs.__getitem__)
+        with self.cond:
+            if self.reorder_ticks is None:
+                if order == list(range(len(order))):
+                    self._natural_fragments += 1
+                    if self._natural_fragments >= 3:
+                        self.reorder_ticks = 0
+                    return 0
+                frames = max([pictures.reorder] + [i - r for r, i in enumerate(order)])
+                durations = sorted(s["duration"] for s in samples)
+                self.reorder_ticks = frames * durations[len(durations) // 2]
+            delay = self.reorder_ticks
+        # Frames are shown in POC order, each in the time slot the file gives
+        # the frame decoded at that position, `delay` later.
+        dts = [0]
+        for s in samples[:-1]:
+            dts.append(dts[-1] + s["duration"])
+        ctos = [0] * len(order)
+        for r, i in enumerate(order):
+            ctos[i] = max(0, dts[r] + delay - dts[i])
+        frag.set_ctos(ctos)
+        return delay
 
     # Planning and playlists ---------------------------------------------
 

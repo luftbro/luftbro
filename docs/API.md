@@ -22,7 +22,7 @@ LUFTBRO_READY {"port": 51234, "token": "b7Qk…"}
 ```
 The backend exits when its stdin is closed (i.e. when the app quits), so the
 app should keep a pipe to the child's stdin open. Backend logs go to stderr.
-`GET /api/health` → `{"ok": true, "version": "1.0", "missing_tools": []}`.
+`GET /api/health` → `{"ok": true, "version": "1.1", "missing_tools": []}`.
 
 ### Only the app may talk to the backend
 
@@ -91,9 +91,11 @@ Files are chosen natively (open panel / drag & drop); the app sends the path.
   or in a subfolder (a 2–3 letter folder name gives the language), any file in
   `Subs/movie/`, and, when the video is alone in its folder, every file in a
   `Subs` / `Subtitles` folder named by language only (`English.srt`,
-  `SDH.eng.srt`, `Forced.eng.srt`). Language (2-letter where one exists),
-  title ("SDH", "Canadian") and forced come from the name; exact copies are
-  listed once.
+  `SDH.eng.srt`, `Forced.eng.srt`) and every file next to it that starts with
+  the video's first word (another release's subtitles:
+  `Film.2026.WEB-DL-English.srt` beside `Film.2026.WEBRip.mp4`). Language
+  (2-letter where one exists), title ("SDH", "Canadian") and forced come from
+  the name; exact copies are listed once.
 - audio `mode`: `"copy"` or `"transcode"`.
 - subtitle `mode`: `"soft"` (text, toggleable), `"ocr"` (picture subtitles, PGS, shown as text:
   recognised with macOS Vision on first use, ~10 s per film, then cached — no re-encode) or

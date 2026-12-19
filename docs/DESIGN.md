@@ -206,7 +206,9 @@ the session's back); Luftbro's control bar (`PlayerControls`: −10 /
 play-pause / +30, scrubber with times, stop, audio and subtitle menus as on
 the remote's tiles, full screen) fades in when the
 mouse moves and out after 2.5 s idle (kept while paused or hovered), the
-pointer hiding with it over the picture. It sends the remote's commands. Its
+pointer hiding with it over the picture. In full screen, where there is no
+title bar, the name of what plays shows at the top left with it
+(`PlayerTitle`; cues placed at the top move below it). It sends the remote's commands. Its
 hosting view reports only its intrinsic size: the default min/max sizing
 would constrain the window and keep the picture small in full screen.
 Picture & Sound (`PlayerAdjustments`, the bar's slider button; kept in
@@ -358,8 +360,11 @@ buttons (−10 / +30) use the same path. The Playback menu lists all skips.
   the built-in backlight at 0 through DisplayServices, with the display kept
   awake so the playback keys reach the app instead of waking it (a sleeping
   screen swallows that key). The mouse, a click (swallowed) or another key
-  restores it; Play after a pause, or 15 s idle with Luftbro in front, darkens
-  it again after a 2.5 s notice. While dark the poll runs every 5 s. A helper,
+  restores it, modifiers included except ⌘ (half of ⌘← / ⌘→ and ⌘↑ / ⌘↓);
+  keys in other apps through the system's time since the last key-down or
+  modifier change, checked every 0.25 s while dark: no Input Monitoring
+  needed; Play after a pause, or 15 s idle with Luftbro in front, darkens it
+  again after a 2.5 s notice. While dark the poll runs every 5 s. A helper,
   the app's own executable with `--restore-brightness-after <pid>`, sets the
   brightness back if the app ends while dark. A connection lost
   anyway (Wi-Fi drop, the lid) is retried from the TV's last reported position
@@ -368,6 +373,12 @@ buttons (−10 / +30) use the same path. The Playback menu lists all skips.
   as "connecting". The status poll tells a stop on the TV (it closes the
   connection: the end) from a lost one by the silence before it: no answer for
   over 8 s of wall clock (monotonic time stands still while the Mac sleeps).
+  The play queue (tvOS 18+) tells them apart the same way: the TV closes it
+  when another app takes its playback over too, and reconnecting would send
+  the film again and take the screen back from that app.
+  The end is logged with how the TV signalled it (closed connection, five
+  reports without media, or the queue's "stopped") and its last reported state; before the last 5 % of
+  the film that is a warning, so it shows in the copied Diagnostics report.
 - `Backend` protocol with `LiveBackend` (spawns
   `.venv/bin/python -m luftbro serve --api-port 0` in `LUFTBRO_BACKEND_DIR`,
   parses `LUFTBRO_READY`, keeps stdin open, shows stderr tail on failure,

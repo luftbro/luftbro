@@ -260,9 +260,10 @@ final class LocalPlayer: NSObject, NSWindowDelegate {
         let container = MouseTrackingView()
         let lines = PassThroughHostingView(rootView: PlayerSubtitles(state: subtitles, controls: controls))
         let cues = PassThroughHostingView(rootView: PlayerOSD(state: osd))
-        // The picture, the subtitles and the cues fill the window; the bar
-        // sits at the bottom, only as tall as it is.
-        let fullSize: [NSView] = [view, lines, cues]
+        let name = PassThroughHostingView(rootView: PlayerTitle(controls: controls))
+        // The picture, the subtitles, the cues and the name fill the window;
+        // the bar sits at the bottom, only as tall as it is.
+        let fullSize: [NSView] = [view, lines, name, cues]
         var layers = fullSize
         if let model {
             let bar = ControlsHostingView(rootView: PlayerControls(state: controls, adjustments: adjustments) { [weak self] in self?.toggleFullScreen() }
@@ -297,12 +298,19 @@ final class LocalPlayer: NSObject, NSWindowDelegate {
         window?.contentView = container
         controls.show()
         // What plays, like the main window ("Night Train S6 · E1 — Title"); the
-        // device as the subtitle.
-        if let file = model?.live?.session?.file, let name = file.name {
-            let n = Fmt.name(name, file.nameInfo)
+        // device as the subtitle. In full screen the picture shows it, as the
+        // remote's card does ("Night Train", "Season 6 · Episode 1 · Title").
+        if let file = model?.live?.session?.file, let fileName = file.name {
+            let n = Fmt.name(fileName, file.nameInfo)
             window?.title = [n.title, n.episodeTitle].compactMap { $0 }.joined(separator: " — ")
+            let year = file.nameInfo?.kind == "movie" ? file.nameInfo?.year : nil
+            let headline = year.map { n.headline.replacingOccurrences(of: " (\($0))", with: "") } ?? n.headline
+            let detail = n.episodeLong.map { [$0, n.episodeTitle].compactMap { $0 }.joined(separator: " · ") }
+                ?? year.map(String.init)
+            controls.title = .init(headline: headline, detail: detail)
         } else {
             window?.title = "This Mac"
+            controls.title = nil
         }
         window?.subtitle = "This Mac"
         playerView = view
@@ -358,6 +366,14 @@ final class LocalPlayer: NSObject, NSWindowDelegate {
         var frame = window.frameRect(forContentRect: content)
         if let screen = window.screen { frame = window.constrainFrameRect(frame, to: screen) }
         window.setFrame(frame, display: true)
+    }
+
+    nonisolated func windowDidEnterFullScreen(_ notification: Notification) {
+        MainActor.assumeIsolated { controls.fullScreen = true }
+    }
+
+    nonisolated func windowWillExitFullScreen(_ notification: Notification) {
+        MainActor.assumeIsolated { controls.fullScreen = false }
     }
 
     nonisolated func windowDidExitFullScreen(_ notification: Notification) {
@@ -417,6 +433,7 @@ final class LocalPlayer: NSObject, NSWindowDelegate {
     nonisolated func windowWillClose(_ notification: Notification) {
         MainActor.assumeIsolated {
             holdUntil = nil
+            controls.fullScreen = false         // it opens again in a window
             guard !closing, let model else { return }
             dismissedURL = url
             // The user closed the window: like Stop (position kept, not "watched").

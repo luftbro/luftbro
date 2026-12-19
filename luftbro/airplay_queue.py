@@ -41,6 +41,7 @@ REMOTE_CONTROL_CLIENT_TYPE = "A6B27562-B43A-4F2D-B75F-82391E250194"
 STATUS_TIMEOUT_S = 5
 STARTUP_GRACE_S = 30        # loading longer than this = the TV can't play the URL
 MAX_STATUS_FAILURES = 10    # consecutive unanswered status requests = give up
+LOST_AFTER_SILENCE_S = 8    # no status answer for this long (wall clock), then the connection was lost
 
 _event_sinks = []           # callables receiving each decoded event-channel message
 
@@ -211,6 +212,7 @@ class QueuePlayback:
         started = False
         failures = 0
         began = time.monotonic()
+        answered = time.time()  # wall clock: the monotonic one stands still while the Mac sleeps
         while True:
             try:
                 info = await self.status()
@@ -221,6 +223,21 @@ class QueuePlayback:
                 if failures >= MAX_STATUS_FAILURES:
                     raise exceptions.PlaybackError("Apple TV stopped answering status requests")
                 continue
+            except (RuntimeError, exceptions.ConnectionLostError):
+                # The TV closes the connection when its playback is taken over
+                # (another app plays, Stop on the remote): the end. Reconnecting
+                # would send the film again and take the screen back from that
+                # app. After a silence the connection was lost instead (the Mac
+                # slept, the network hung): raise, the session reconnects.
+                silence = time.time() - answered
+                if not started:
+                    raise
+                if silence > LOST_AFTER_SILENCE_S:
+                    raise exceptions.ConnectionLostError(
+                        f"connection was lost (no answer for {silence:.0f} s)") from None
+                report({"_ended": f"it closed the connection {silence:.0f} s after its last answer"})
+                return
+            answered = time.time()
             _LOGGER.debug("playbackInfo: %s", info)
             if info.get("error"):
                 err = info["error"]
@@ -234,7 +251,9 @@ class QueuePlayback:
             if state in ("playing", "paused"):
                 started = True
             elif state == "stopped" and started:
-                return          # finished, or stopped on the TV
+                # Finished, or stopped on the TV.
+                report({"_ended": "it reported playback stopped"})
+                return
             elif not started and time.monotonic() - began > STARTUP_GRACE_S:
                 raise exceptions.PlaybackError(
                     f"Apple TV did not start playing within {STARTUP_GRACE_S} s "

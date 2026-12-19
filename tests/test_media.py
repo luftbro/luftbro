@@ -527,6 +527,27 @@ class SidecarTest(TempDirMixin, unittest.TestCase):
         self.assertEqual([t.file.name for t in media.find_sidecar_subs(d / "movie.mkv.part")],
                          ["movie.en.srt"])
 
+    def test_video_named_after_its_subtitles(self):
+        d = self.make_tempdir()
+        for n in ("Film.2002.YIFY.srt.mp4", "Film.2002.YIFY.srt", "Film.2002.YIFY.srt.sv.srt", "Other.srt"):
+            (d / n).write_text(n)
+        got = sorted((t.file.name, t.lang) for t in media.find_sidecar_subs(d / "Film.2002.YIFY.srt.mp4"))
+        self.assertEqual(got, [("Film.2002.YIFY.srt", ""), ("Film.2002.YIFY.srt.sv.srt", "sv")])
+
+    def test_subtitles_named_for_another_release(self):
+        d = self.make_tempdir()
+        for n in ("Film.2026.1080p.WEBRip.x264.mp4", "Film.2026.1080p.MA.WEB-DL.DDP5.1.Atmos.H.264-English.srt",
+                  "Film.2026.English.SDH.srt", "Film.2026.Extras.srt"):
+            (d / n).write_text(n)
+        got = sorted((t.lang, t.title) for t in media.find_sidecar_subs(d / "Film.2026.1080p.WEBRip.x264.mp4"))
+        self.assertEqual(got, [("", "Extras"), ("en", ""), ("en", "SDH")])
+
+    def test_loose_subtitles_skipped_beside_other_videos(self):
+        d = self.make_tempdir()
+        for n in ("Show.S01E01.mkv", "Show.S01E02.mkv", "Show.Complete.English.srt"):
+            (d / n).write_text(n)
+        self.assertEqual(media.find_sidecar_subs(d / "Show.S01E01.mkv"), [])
+
 
 class PartialDownloadTest(TempDirMixin, unittest.TestCase):
     def test_path_follows_rename(self):

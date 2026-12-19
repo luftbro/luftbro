@@ -23,6 +23,16 @@ final class PlayerControlsState {
     @ObservationIgnored var markerFrame: CGRect = .zero
     /// The Picture & Sound popover is open: the bar stays under it too.
     var popoverOpen = false { didSet { if popoverOpen { show() } else { scheduleHide() } } }
+    /// The window is in full screen, without the title bar that names what
+    /// plays: the picture shows the name with the bar instead (PlayerTitle).
+    var fullScreen = false
+    /// What plays: the show or film, and the episode under it.
+    var title: Title?
+
+    struct Title: Equatable {
+        var headline: String
+        var detail: String?
+    }
 
     static let idle: TimeInterval = 2.5
 
@@ -215,6 +225,49 @@ private struct MarkerButton: View {
             .help(credits ? "Play the next episode (⏭)" : "Skip the intro (⏭)")
             .animation(.easeOut(duration: 0.3), value: model.markerTakesSpace)
         }
+    }
+}
+
+/// In full screen, what plays: at the top left while the bar shows, as the
+/// title bar names it in a window.
+struct PlayerTitle: View {
+    let controls: PlayerControlsState
+
+    /// How far down the name and its shade reach: cues placed at the top of
+    /// the picture move below it (PlayerSubtitles).
+    static let clearance: CGFloat = 120
+
+    var body: some View {
+        let shown = controls.visible && controls.fullScreen && controls.title != nil
+        ZStack(alignment: .topLeading) {
+            // A shade from the top edge: the white name holds over a bright sky.
+            // Plain, not a material: a live blur over playing video redraws every frame.
+            LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(maxWidth: .infinity)
+                .frame(height: 180)
+            if let title = controls.title {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title.headline)
+                        .font(.system(size: 28, weight: .bold))
+                    if let detail = title.detail {
+                        Text(detail)
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.8))
+                    }
+                }
+                .lineLimit(1)
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.5), radius: 4)
+                .padding(.horizontal, 40)
+                .padding(.top, 32)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .opacity(shown ? 1 : 0)
+        .animation(.easeOut(duration: 0.25), value: shown)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityHidden(!shown)
     }
 }
 

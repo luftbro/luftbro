@@ -286,16 +286,26 @@ def find_sidecar_subs(path):
     subfolder ("Eng/movie.eng.srt", "Subs/movie.srt"), any subtitle file in
     "Subs/movie/" ("Subs/movie/2_English.srt"), and - when the video is the
     only one in its folder - every subtitle file in a "Subs" folder, named by
-    language alone ("Subs/English.srt", "Subs/SDH.eng.srt"). Exact copies are
-    listed once. A download in progress ("movie.mkv.part") matches by its
-    finished name."""
+    language alone ("Subs/English.srt", "Subs/SDH.eng.srt"), and every
+    subtitle file next to it that starts with the film's name, also one named
+    for another release of it.
+    Exact copies are listed once. A download in progress ("movie.mkv.part") matches by its
+    finished name, and a video named after its subtitles ("movie.srt.mp4")
+    by the name they share."""
     path = names.without_partial(path)
+    stems = [path.stem]
+    if Path(path.stem).suffix.lower() in SIDECAR_EXTS:
+        stems.append(Path(path.stem).stem)
+
     def is_sub(f):
         return f.suffix.lower() in SIDECAR_EXTS and f.is_file()
 
-    def is_named_for_video(f):
+    def video_stem(f):
         # "movie.srt" or "movie.<lang...>.srt" - not "movie2.srt" or "movie-extras.srt".
-        return f.name == path.stem + f.suffix or f.name.startswith(path.stem + ".")
+        return next((s for s in stems if f.name == s + f.suffix or f.name.startswith(s + ".")), None)
+
+    def is_named_for_video(f):
+        return video_stem(f) is not None
 
     def track(f, text, folder_lang=""):
         codec = {".srt": "subrip", ".vtt": "webvtt"}.get(f.suffix.lower(), "ass")
@@ -303,7 +313,7 @@ def find_sidecar_subs(path):
         return Track("sub", 0, codec, lang=lang, title=title, forced=forced, file=f)
 
     def named_for_video(d, folder_lang=""):
-        return [track(f, f.name[len(path.stem):-len(f.suffix)], folder_lang)
+        return [track(f, f.name[len(video_stem(f)):-len(f.suffix)], folder_lang)
                 for f in _listdir(d) if is_sub(f) and is_named_for_video(f)]
 
     tracks = named_for_video(path.parent)
@@ -318,7 +328,35 @@ def find_sidecar_subs(path):
         if name in SUBS_FOLDERS and _only_video_in(path):
             found = [track(f, f.stem) for f in _listdir(d) if is_sub(f) and not is_named_for_video(f)]
             tracks += sorted(found, key=lambda t: (t.lang or "~", t.forced, t.title.lower()))
+    if _only_video_in(path):
+        found = [t for f in _listdir(path.parent) if is_sub(f) and not is_named_for_video(f)
+                 and (t := _loose_track(f, path.stem))]
+        tracks += sorted(found, key=lambda t: (t.lang or "~", t.forced, t.title.lower()))
     return _without_copies(tracks)
+
+
+def _loose_track(f, video_stem):
+    """A subtitle file next to the only video in its folder but named for
+    another release of it ("Film.2026.1080p.WEB-DL-English.srt" beside
+    "Film.2026.1080p.WEBRip.mp4"), or None when the names don't start alike
+    ("other.srt", "movie2.srt"). The words the names share are the film's, so
+    only the rest says the language; when that rest is mostly release tags
+    ("WEB DL DDP5 Atmos") it makes no title."""
+    words = [w for w in re.split(r"[._\- ]+", f.stem) if w]
+    shared = 0
+    for a, b in zip(words, (w for w in re.split(r"[._\- ]+", video_stem) if w)):
+        if a.lower() != b.lower():
+            break
+        shared += 1
+    if not shared:
+        return None
+    lang, title, forced = parse_sub_name(" ".join(words[shared:]))
+    if lang and len(title.split()) > 2:
+        title = ""
+    elif not lang and not title:
+        title = f.stem
+    codec = {".srt": "subrip", ".vtt": "webvtt"}.get(f.suffix.lower(), "ass")
+    return Track("sub", 0, codec, lang=lang, title=title, forced=forced, file=f)
 
 
 def _only_video_in(path):

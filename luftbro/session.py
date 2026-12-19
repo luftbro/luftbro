@@ -127,7 +127,8 @@ class Session:
         self._seek_origin = None        # where playback was when it was made
         self._grace_until = None        # waits before this are start-up after play/resume
         self._stale_empty_logged = False
-        self._paused_since = None           # when the current pause began
+        self._quiet_logged = False      # the Apple TV's silence while paused is logged
+        self._paused_since = None          # when the current pause began
         self._history_saved_at = 0.0
         self._history_saved_pos = None      # position of the last save
         self._history_gen = 0               # the newest save; older ones still waiting are dropped
@@ -154,6 +155,7 @@ class Session:
                          "likely_to_keep_up": None, "ready_to_play": None, "stall_count": 0,
                          "stalled_s_total": 0.0, "last_report_at": None, "error": None}
         self._started_playing = False
+        self._end_signal = None         # how the Apple TV said playback ended (airplay.py)
         self._frozen_reports = 0
         self._last_position = None
         self._stall_began = None
@@ -421,6 +423,16 @@ class Session:
     def _on_playback_info(self, info):
         pb = self.playback
         now = time.time()
+        if "_ended" in info:
+            self._end_signal = info["_ended"]
+            return
+        if "_unanswered" in info:
+            if not self._quiet_logged:
+                self._quiet_logged = True
+                self.telemetry.event("info", "airplay", "Apple TV stopped answering while paused "
+                                     "(its screensaver); keeping the connection")
+            return
+        self._quiet_logged = False
         pb["last_report_at"] = now
         if "_http_status" in info:
             # The TV answered the status poll with an HTTP error: normal for a
@@ -644,13 +656,36 @@ class Session:
         last 5 % (at least the last minute) it is finished and marked watched;
         before that it is a stop that keeps the resume point."""
         pos, dur = self.playback["position"], self.media.duration
-        if pos is not None and dur and pos >= dur - max(60.0, 0.05 * dur):
+        finished = pos is not None and dur and pos >= dur - max(60.0, 0.05 * dur)
+        self._log_end_signal(finished)
+        if finished:
             self._set_phase("finished", message="Playback finished")
             self._save_history(finished=True)
         else:
             where = "" if airplay.is_local(self.conf) else " on the Apple TV"
             self._set_phase("stopped", message=f"Stopped{where}")
             self._save_history()
+
+    def _log_end_signal(self, finished):
+        """What the Apple TV said when its player ended, with its last report.
+        Before the end of the film it is a warning, so Diagnostics' report
+        shows it: Stop on the remote, the TV sleeping and the player quitting
+        all end this way, and the TV's last state helps tell them apart."""
+        if not self._end_signal:
+            return
+        pb = self.playback
+        if pb["last_report_at"] is None:
+            last = "it never answered a status poll"
+        else:
+            rate = pb["rate"]
+            state = "no playback" if rate is None else "playing" if rate > 0 else "paused"
+            ahead = pb["buffered_ahead_s"]
+            last = (f"its last report, {time.time() - pb['last_report_at']:.0f} s earlier, "
+                    f"said {state}" + (f" with {ahead:.0f} s buffered" if ahead is not None else ""))
+        where = f" at {pb['position']:.0f} s" if pb["position"] is not None else ""
+        self.telemetry.event("info" if finished else "warn", "airplay",
+                             f"Apple TV ended playback{where}: {self._end_signal}; {last}")
+        self._end_signal = None
 
     def _save_history(self, finished=False, background=False):
         """Remember where we are so the app can offer to resume later.
@@ -805,7 +840,20 @@ class Session:
     async def resume(self):
         self.user_paused = False
         self._grace_until = time.time() + START_GRACE_S
-        await airplay.send_command("/rate?value=1.000000")
+        try:
+            await airplay.send_command("/rate?value=1.000000")
+        except Exception as e:  # noqa: BLE001
+            # The connection didn't survive the pause (the Apple TV slept):
+            # send the stream again where it was paused, which plays it.
+            position = self.playback["position"]
+            if position is None or self._play_task is None or self._play_task.done() \
+                    or airplay.is_simulated(self.conf):
+                raise
+            self.telemetry.event("warn", "airplay", f"Resume failed ({e}); restarting at {position:.0f} s")
+            self._begin_seek(position)      # the rebuffer at the restart is expected
+            self._paused_at_seek = False    # and it ends playing
+            self._reposition = position
+            self._play_task.cancel()        # _play_until_done reconnects at `position`
 
     def _begin_seek(self, target):
         """The rebuffer that follows a seek is expected, not a stall."""

@@ -80,7 +80,7 @@ The same list is in the app under *Help → Keyboard Shortcuts* (⌘/).
 | Keys | Action |
 |---|---|
 | Double-click | Full screen (Esc leaves it) |
-| Move the mouse | Show the controls |
+| Move the mouse | Show the controls (in full screen also what plays) |
 
 ### App
 
@@ -116,7 +116,9 @@ the same spot. The audio menu also has *Downmix to Stereo*.
 
 Text subtitles work: SRT, ASS and WebVTT inside the file, and `.srt` files next
 to the video or in a subfolder like `Eng/` or `Subs/`, also when they're named
-by language only, as in `Subs/English.srt` or `Subs/SDH.eng.srt`. Blu-ray
+by language only, as in `Subs/English.srt` or `Subs/SDH.eng.srt`. A film alone
+in its folder also gets a subtitle file named for another release of it, like
+`Film.2026.WEB-DL-English.srt` next to `Film.2026.WEBRip.mp4`. Blu-ray
 picture subtitles (PGS) work too: they're read as text with the OCR built into
 macOS, which takes about ten seconds the first time for each file.
 
@@ -154,10 +156,10 @@ is. The film keeps playing.
 
 The playback keys work in the dark and the screen stays dark: Space, ← / →,
 ⌘← / ⌘→, ⌘↑ / ⌘↓, H / J, M and the media keys. Move the mouse, click, or press
-any other key to bring the screen back. A click in the dark only brings the
-screen back, so nothing gets clicked by accident. Press Play after a pause, or
-leave the Mac alone for 15 seconds with Luftbro in front, and the screen goes
-dark again, with the same notice first.
+any other key, also in another app, to bring the screen back. A click in the
+dark only brings the screen back, so nothing gets clicked by accident. Press
+Play after a pause, or leave the Mac alone for 15 seconds with Luftbro in
+front, and the screen goes dark again, with the same notice first.
 
 The **Darken Mac screen** switch beside the sleep timer (ⓘ explains it) turns
 this on and off, as does *Playback → Darken Mac Screen While Playing on a TV*
