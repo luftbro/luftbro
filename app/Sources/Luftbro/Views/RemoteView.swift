@@ -856,6 +856,12 @@ extension View {
 struct NowPlayingBar: View {
     @Environment(AppModel.self) private var model
 
+    /// "Playing on Bedroom · Google Cast".
+    static func playingOn(_ device: SessionDevice?) -> String {
+        let on = "Playing on \(device?.name ?? "Apple TV")"
+        return device?.deviceKind.label.map { "\(on) · \($0)" } ?? on
+    }
+
     var body: some View {
         let file = model.live?.session?.file
         let title = file?.name.map { Fmt.name($0, file?.nameInfo).title } ?? "Now playing"
@@ -870,7 +876,7 @@ struct NowPlayingBar: View {
                 HStack(spacing: 6) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(title).font(.callout.weight(.semibold)).lineLimit(1)
-                        Text(model.isPaused ? "Paused" : "Playing on \(model.live?.session?.device?.name ?? "Apple TV")")
+                        Text(model.isPaused ? "Paused" : Self.playingOn(model.live?.session?.device))
                             .font(.caption).foregroundStyle(.washSecondary).lineLimit(1)
                     }
                     Spacer(minLength: 4)

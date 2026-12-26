@@ -292,7 +292,7 @@ enum Fmt {
         t.forced == true || words(t.title).contains("forced")
     }
 
-    private static func isSDH(_ title: String?) -> Bool {
+    static func isSDH(_ title: String?) -> Bool {
         let w = words(title)
         return w.contains("sdh") || w.contains("cc") || (w.contains("hearing") && w.contains("impaired"))
     }

@@ -20,6 +20,30 @@ class LocalOnlyScanTest(unittest.TestCase):
         self.assertTrue(all(airplay.is_simulated(c) for c in found))
 
 
+class DeviceKindTest(unittest.TestCase):
+    def test_kinds(self):
+        from luftbro.cast import CastDevice
+        from luftbro.local_player import LocalDevice
+        from luftbro.simulator import SimulatedDevice
+        tv = CastDevice("55302cd2267b4ccd9d23fa9cdbd95016", "jannes rum", "192.168.1.189")
+        self.assertEqual(airplay.device_kind(tv), "cast")
+        self.assertEqual(airplay.device_kind(LocalDevice()), "local")
+        self.assertEqual(airplay.device_kind(SimulatedDevice("good")), "simulated")
+        self.assertEqual(airplay.device_kind(mock.Mock(spec=["identifier"])), "airplay")
+
+    def test_listed_with_their_kind(self):
+        from luftbro.cast import CastDevice
+        devices = airplay.Devices()
+        tv = CastDevice("55302cd2267b4ccd9d23fa9cdbd95016", "jannes rum", "192.168.1.189")
+        devices.devices[tv.identifier] = tv
+        devices.devices[devices.local.identifier] = devices.local     # as a scan adds it
+        devices.reach.known["AA:BB:CC:DD:EE:FF"] = {"name": "Living Room", "address": "192.168.1.20"}
+        kinds = {e["id"]: e["kind"] for e in devices.list_json()}
+        self.assertEqual(kinds[tv.identifier], "cast")
+        self.assertEqual(kinds["AA:BB:CC:DD:EE:FF"], "airplay")
+        self.assertEqual(kinds["LOCAL:this-mac"], "local")
+
+
 class PlaysVideoTest(unittest.TestCase):
     def receiver(self, features):
         service = mock.Mock(properties={"features": features})

@@ -97,7 +97,8 @@ struct DevicePicker: View {
             Menu {
                 DevicePickerItems()
             } label: {
-                Label(d?.displayName ?? (model.scanning ? "Looking…" : "Choose Apple TV"), systemImage: "airplayvideo")
+                Label(d?.displayName ?? (model.scanning ? "Looking…" : "Choose Apple TV"),
+                      systemImage: d?.deviceKind.symbol ?? "airplayvideo")
             }
             .labelStyle(.titleAndIcon)
             .fixedSize()
@@ -116,11 +117,13 @@ struct DevicePicker: View {
     }
 
     private func hint(_ d: Device) -> String {
+        let status: String
         switch d.reachability {
-        case .online: return d.needsPairing ? "Needs pairing — you’ll be asked for the code shown on the TV" : "Online" + (d.rttMs.map { " · \(Fmt.ms($0))" } ?? "")
-        case .notResponding: return "Not responding; Play will try to wake it"
-        case .offline: return "Offline"
+        case .online: status = d.needsPairing ? "Needs pairing — you’ll be asked for the code shown on the TV" : "Online" + (d.rttMs.map { " · \(Fmt.ms($0))" } ?? "")
+        case .notResponding: status = "Not responding; Play will try to wake it"
+        case .offline: status = "Offline"
         }
+        return d.deviceKind.label.map { "\($0) · \(status)" } ?? status
     }
 
 }
@@ -131,7 +134,9 @@ private struct DevicePickerItems: View {
 
     var body: some View {
         Picker("Apple TV", selection: Binding(get: { model.selectedDeviceID ?? "" }, set: { model.selectDevice($0) })) {
-            ForEach(model.devices) { d in Text(deviceTitle(d)).tag(d.id) }
+            ForEach(model.devices) { d in
+                Label(deviceTitle(d), systemImage: d.deviceKind.symbol).tag(d.id)
+            }
         }
         .pickerStyle(.inline)
         .labelsHidden()
@@ -143,15 +148,16 @@ private struct DevicePickerItems: View {
             .disabled(model.scanning)
     }
 
+    /// "Living Room — AirPlay · online · 4 ms".
     private func deviceTitle(_ d: Device) -> String {
-        var s = d.displayName
+        var parts = d.deviceKind.label.map { [$0] } ?? []
         switch d.reachability {
-        case .online: s += d.rttMs.map { " — online · \(Fmt.ms($0))" } ?? " — online"
-        case .notResponding: s += " — not responding"
-        case .offline: s += " — offline"
+        case .online: parts.append(d.rttMs.map { "online · \(Fmt.ms($0))" } ?? "online")
+        case .notResponding: parts.append("not responding")
+        case .offline: parts.append("offline")
         }
-        if d.needsPairing { s += " · needs pairing" }
-        return s
+        if d.needsPairing { parts.append("needs pairing") }
+        return d.displayName + " — " + parts.joined(separator: " · ")
     }
 }
 

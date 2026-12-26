@@ -22,10 +22,11 @@ does bundle them, unmodified, in `Luftbro.app/Contents/Resources`:
 | Component | Used for | Licence |
 |---|---|---|
 | [pyatv](https://pyatv.dev) © Pierre Ståhl and contributors | AirPlay / MediaRemote / Companion protocols to the Apple TV | MIT |
+| [PyChromecast](https://github.com/home-assistant-libs/pychromecast) © Paulus Schoutsen and contributors | Google Cast discovery and control of TVs | MIT |
 | [FFmpeg](https://ffmpeg.org) (ffmpeg, ffprobe) | Probing, remuxing / encoding to HLS, thumbnails | LGPL-2.1-or-later; GPL builds (e.g. with x264/x265, as in Homebrew) are GPL-2.0-or-later. Run as a separate program, not linked. The downloadable app bundles an LGPL build. |
 | Apple frameworks (SwiftUI, AVKit, AVFoundation, Vision, Charts, …) | The macOS app, the This Mac player, OCR of picture subtitles | Part of macOS |
 
-### Installed with pyatv (pip)
+### Installed with pyatv and PyChromecast (pip)
 
 | Package | Licence |
 |---|---|
@@ -33,7 +34,7 @@ does bundle them, unmodified, in `Luftbro.app/Contents/Resources`:
 | cryptography, chacha20poly1305-reuseable | Apache-2.0 OR BSD-3-Clause |
 | protobuf, idna, pycparser, srptools | BSD-3-Clause |
 | aiohappyeyeballs, typing_extensions | PSF-2.0 |
-| attrs, annotated-types, cffi (MIT-0), charset-normalizer, ifaddr, miniaudio, pydantic, pydantic-core, six, tabulate, tinytag, typing-inspection, urllib3 | MIT |
+| attrs, annotated-types, casttube, cffi (MIT-0), charset-normalizer, ifaddr, miniaudio, pydantic, pydantic-core, six, tabulate, tinytag, typing-inspection, urllib3 | MIT |
 | certifi | MPL-2.0 |
 | zeroconf | LGPL-2.1-or-later (used as an installed library, unmodified) |
 
@@ -49,5 +50,6 @@ Versions as of Luftbro 1.0; `pip show <package>` gives each one's licence.
 
 ## Trademarks
 
-Apple, Apple TV, AirPlay, macOS and tvOS are trademarks of Apple Inc. luftbro
-is an independent project, not affiliated with or endorsed by Apple.
+Apple, Apple TV, AirPlay, macOS and tvOS are trademarks of Apple Inc. Google
+Cast, Google TV and Android TV are trademarks of Google LLC. luftbro is an
+independent project, not affiliated with or endorsed by Apple or Google.

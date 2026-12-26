@@ -628,7 +628,11 @@ final class AppModel {
             resumeEntry = nil
             UserDefaults.standard.set(path, forKey: "lastFilePath")
             if let h = p.resume ?? history { applyHistory(h, offerResume: offerResume) }
-            if !Self.hasOwnChoices(p.resume ?? history) { applySeriesChoices(to: p) }
+            if !Self.hasOwnChoices(p.resume ?? history) {
+                // Subtitles a finished file was played with stay.
+                if ((p.resume ?? history)?.subtitle ?? 0) == 0 { applySubtitleMemory(to: p) }
+                applySeriesChoices(to: p)
+            }
             // A delay picked for this very file (also one never played) wins.
             if subtitleID != 0, let saved = Self.savedSubtitleTiming(for: p.path) {
                 (subtitleDelay, subtitleScale) = saved
@@ -1525,7 +1529,10 @@ final class AppModel {
         // history entry (without tracks). Only an episode left part-way with
         // tracks of its own keeps them; otherwise match the ones just played.
         if !Self.hasOwnChoices(p.resume), let old = c.probe {
-            (audioID, subtitleID) = Self.carryOver(from: old, audio: c.audio, subtitle: c.subtitle, to: p)
+            let tracks = Self.carryOver(from: old, audio: c.audio, subtitle: c.subtitle, to: p)
+            audioID = tracks.audio
+            // An episode without subtitles to pick says nothing about this one's.
+            if c.subtitle != 0 || Self.offersSubtitles(old) { subtitleID = tracks.subtitle }
             stereo = c.stereo
         }
         if let id = c.deviceID, devices.contains(where: { $0.id == id && $0.reachability != .offline }) {
@@ -1547,15 +1554,15 @@ final class AppModel {
     static func carryOver(from old: ProbeResult, audio: Int?, subtitle: Int, to new: ProbeResult) -> (audio: Int, subtitle: Int) {
         carryOver(audio: old.audioTracks.first { $0.id == audio },
                   subtitle: subtitle == 0 ? nil : old.subtitleTracks.first { $0.id == subtitle },
-                  // Turned off on purpose (the old file offered a default) → keep off.
-                  keepOff: subtitle == 0 && (old.defaultSubtitle ?? 0) != 0,
+                  // Turned off on purpose (there were some to start with) → keep off.
+                  keepOff: subtitle == 0 && offersSubtitles(old),
                   to: new)
     }
 
     /// The same, from the tracks themselves (also what a series remembers).
     static func carryOver(audio oa: AudioTrack?, subtitle os: SubtitleTrack?, keepOff: Bool,
                           to new: ProbeResult) -> (audio: Int, subtitle: Int) {
-        func lang(_ l: String?) -> String { (l ?? "").lowercased() }
+        func lang(_ l: String?) -> String { SubtitleMemory.language(l) ?? "" }
         func title(_ t: String?) -> String { (t ?? "").lowercased() }
         let defaultAudio = new.defaultAudio ?? new.audioTracks.first?.id ?? 1
         var a = defaultAudio

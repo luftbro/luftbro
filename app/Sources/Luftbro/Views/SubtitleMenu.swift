@@ -71,9 +71,7 @@ struct SubtitleMenuContent: View {
         Divider()
         Picker("Subtitles", selection: Binding(
             get: { state.selected },
-            set: { id in
-                if inPlayer { model.switchTracks(subtitle: id) } else { model.subtitleID = id }
-            })) {
+            set: { model.pickSubtitle($0, in: probe, playing: inPlayer) })) {
             Text("Off").tag(0)
             ForEach(probe.subtitleTracks) { t in
                 Text(Self.title(t, in: probe.subtitleTracks)).tag(t.id)

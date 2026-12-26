@@ -45,6 +45,15 @@ Apple TVs* (⌘R) in that menu.
 
 The first time you play to an Apple TV, it shows a PIN to type into Luftbro.
 
+TVs with Google Cast built in (LG, Sony, Philips, Android and Google TV) are
+listed too, and need no PIN. They play the same stream, subtitles included.
+Many of them also have AirPlay, but over AirPlay they never show the
+subtitles, so a TV that has both is listed once, as its Cast device. The
+device menus say how each TV plays (AirPlay or Google Cast), and so does the
+now playing bar under the library. Stop in Luftbro closes its player on the
+TV. When the TV ends playback itself (Stop on its remote, or another app
+taking over), Luftbro stops too, and Resume picks up from there.
+
 ## Keyboard shortcuts
 
 The same list is in the app under *Help → Keyboard Shortcuts* (⌘/).
@@ -142,6 +151,12 @@ are for another cut of the film, it leaves them as they were and says so.
 Each series remembers your audio language, subtitles and subtitle delay (and
 stretch), so every episode starts the way you left the last one.
 
+Everything else starts with the subtitles you picked last: pick English once,
+and any file with English subtitles starts with them on, also when its only
+subtitle file doesn't say which language it is. Pick *Off*, and files start
+without, apart from tracks that only translate foreign-language parts. A file
+you left part-way keeps the subtitles it had.
+
 ## Sleep timer
 
 It's under the tiles while playing, or in *Playback → Sleep Timer*. Playback
@@ -179,9 +194,9 @@ the screen comes back on its own.
 
 ⌘↑ / ⌘↓ change the TV's volume. That goes through the Apple TV, so it must be
 set up to control your TV's volume (Apple TV Settings → Remotes and Devices →
-Volume Control). *Playback → Mac Volume Keys Control the TV* makes the Mac's
-own volume keys do it while Luftbro is in front; this needs the Accessibility
-permission.
+Volume Control). A Cast TV sets its own volume. *Playback → Mac Volume Keys
+Control the TV* makes the Mac's own volume keys do it while Luftbro is in
+front; this needs the Accessibility permission.
 
 The media keys, Control Center and AirPods controls drive playback too.
 

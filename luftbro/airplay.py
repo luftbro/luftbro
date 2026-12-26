@@ -3,6 +3,7 @@
 import asyncio
 import ipaddress
 import json
+import logging
 import os
 import threading
 import time
@@ -228,14 +229,45 @@ def is_local(conf):
     return getattr(conf, "local", False)
 
 
-def airplay_port(conf):
+def is_cast(conf):
+    """A TV played over Google Cast (cast.py)."""
+    return getattr(conf, "cast", False)
+
+
+def plays_itself(conf):
+    """Simulated, This Mac and Cast devices: no pyatv config, no pairing and
+    no MediaRemote connection; seeks go through send_command."""
+    return is_simulated(conf) or is_cast(conf)
+
+
+def device_kind(conf):
+    """How the device is played: "airplay", "cast", "local" (This Mac) or "simulated"."""
+    if is_local(conf):
+        return "local"
     if is_simulated(conf):
+        return "simulated"
+    return "cast" if is_cast(conf) else "airplay"
+
+
+def known_kind(device_id):
+    """device_kind of a device seen in an earlier scan (real devices only), by its id."""
+    return "cast" if device_id.startswith("CAST:") else "airplay"
+
+
+def player_name(conf):
+    """What the device is called in messages."""
+    return "TV" if is_cast(conf) else "Apple TV"
+
+
+def airplay_port(conf):
+    """The port reachability and latency probes connect to."""
+    if plays_itself(conf):
         return conf.port
     return conf.get_service(Protocol.AirPlay).port or 7000
 
 
 def device_model(conf):
-    return conf.model_str if is_simulated(conf) else conf.device_info.model_str
+    return conf.model_str if plays_itself(conf) else conf.device_info.model_str
 
 
 def local_address_for(conf):
@@ -299,11 +331,21 @@ class Devices:
         self.scanning = True
         try:
             # Test runs never see real Apple TVs (LUFTBRO_LOCAL_ONLY=1).
-            confs = [] if local_only() else await pyatv.scan(
-                asyncio.get_running_loop(), timeout=timeout, storage=await self._storage())
+            if local_only():
+                confs, casts = [], []
+            else:
+                confs, casts = await asyncio.gather(
+                    pyatv.scan(asyncio.get_running_loop(), timeout=timeout,
+                               storage=await self._storage()),
+                    self._discover_cast(timeout))
         finally:
             self.scanning = False
-        self.devices = {c.identifier: c for c in confs if plays_video(c)}
+        # A TV with both AirPlay and Cast is played over Cast (cast.py: its
+        # AirPlay never shows subtitles), so its AirPlay entry is left out.
+        cast_addresses = {str(c.address) for c in casts}
+        self.devices = {c.identifier: c for c in confs
+                        if plays_video(c) and str(c.address) not in cast_addresses}
+        self.devices.update({c.identifier: c for c in casts})
         self.devices.update(self.simulated)
         self.reach.begin_scan()
         for c in self.devices.values():
@@ -311,6 +353,14 @@ class Devices:
                            **self._pairing_flags(c))
         await self.probe()
         return list(self.devices.values())
+
+    async def _discover_cast(self, timeout):
+        from . import cast
+        try:
+            return await cast.discover(timeout)
+        except Exception as e:  # noqa: BLE001 - Apple TVs are still listed
+            logging.getLogger("luftbro").warning("Google Cast discovery failed: %s", e)
+            return []
 
     async def probe(self):
         """Re-check which known devices answer, without a Bonjour scan."""
@@ -322,7 +372,7 @@ class Devices:
         return self.reach.status(device_id)
 
     def _pairing_flags(self, conf):
-        if is_simulated(conf):
+        if plays_itself(conf):
             return {"paired": False, "pairing_required": False}
         service = conf.get_service(Protocol.AirPlay)
         return {"paired": bool(service.credentials),
@@ -333,10 +383,12 @@ class Devices:
         entries = [self.to_json(c) for c in self.devices.values()]
         listed = {e["id"] for e in entries}
         last = load_state().get("last_device")
+        cast_addresses = {d["address"] for i, d in self.reach.known.items() if i.startswith("CAST:")}
         for device_id, d in self.reach.known.items():
-            if device_id not in listed:
+            shadowed = not device_id.startswith("CAST:") and d["address"] in cast_addresses
+            if device_id not in listed and not shadowed:
                 entries.append({"id": device_id, "name": d["name"], "address": d["address"],
-                                "model": d.get("model"), "paired": d.get("paired", False),
+                                "model": d.get("model"), "kind": known_kind(device_id), "paired": d.get("paired", False),
                                 "pairing_required": d.get("pairing_required", False),
                                 "last_used": last == device_id, **self.reach.to_json(device_id)})
         # "This Mac" answers in microseconds; list it after the real TVs anyway.
@@ -357,7 +409,7 @@ class Devices:
 
     @staticmethod
     def needs_pairing(conf):
-        if is_simulated(conf):
+        if plays_itself(conf):
             return False
         service = conf.get_service(Protocol.AirPlay)
         return service.pairing == PairingRequirement.Mandatory and not service.credentials
@@ -368,6 +420,7 @@ class Devices:
             "name": conf.name,
             "address": str(conf.address),
             "model": device_model(conf),
+            "kind": device_kind(conf),
             **self._pairing_flags(conf),
             "last_used": load_state().get("last_device") == conf.identifier,
             **self.reach.to_json(conf.identifier),
@@ -377,8 +430,8 @@ class Devices:
         conf = self.get(device_id)
         if conf is None:
             raise RuntimeError("unknown device")
-        if is_simulated(conf):
-            raise RuntimeError("simulated devices need no pairing")
+        if plays_itself(conf):
+            raise RuntimeError(f"{conf.name} needs no pairing")
         if self._pairing:
             await self._pairing.close()
         self._pairing = await pyatv.pair(conf, Protocol.AirPlay, asyncio.get_running_loop(),
@@ -418,7 +471,7 @@ class Devices:
                            **self._pairing_flags(c))
 
     async def connect(self, conf):
-        if is_simulated(conf):
-            return conf.connect()       # simulator.FakeAppleTV
+        if plays_itself(conf):
+            return conf.connect()       # simulator.FakeAppleTV, cast.CastTV, ...
         return await pyatv.connect(conf, asyncio.get_running_loop(),
                                    storage=await self._storage())

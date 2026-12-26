@@ -28,6 +28,15 @@ or MOV starts in about a second. Files that are still downloading
 (`movie.mkv.part`) play as well, and Luftbro follows the file when the download
 finishes.
 
+TVs with AirPlay built in (LG, Samsung) play this stream too, but never load
+its subtitle track. Many TVs also take Google Cast (LG, Sony, Philips, Android
+and Google TV). Luftbro finds those over Bonjour (`_googlecast._tcp`, only
+devices that show video) and, using
+[PyChromecast](https://github.com/home-assistant-libs/pychromecast), has
+Google's Default Media Receiver play the same stream, with nothing converted
+for it. That receiver shows the subtitles. A TV that offers both is listed
+once, as its Cast device, and needs no pairing.
+
 Some HEVC files have lost the times their frames are shown at in an earlier
 remux, so the Apple TV would show them in the order they are stored and the
 picture would jerk. Fast start reads the right order from the video itself and
@@ -144,11 +153,14 @@ sleeps the Mac.
 
 If the connection to the TV is lost anyway (the Wi-Fi drops, the lid closes),
 Luftbro reconnects and carries on from where the TV was. It keeps trying for
-about a minute before it gives up.
+about a minute before it gives up. A Cast TV counts as lost when its
+connection stays down for more than 8 seconds; Luftbro then connects again and
+loads the stream where it was. When the TV ends playback itself (Stop on its
+remote, or another app taking over), Luftbro stops and keeps your place.
 
 ## What leaves your Mac
 
-- The stream, to your Apple TV, on your own network.
+- The stream, to your Apple TV or Cast TV, on your own network.
 - One request a day to GitHub, to see whether there's a newer release. You can
   turn it off in Settings.
 - Nothing else. No account, no analytics. Nothing about you or what you watch
@@ -157,9 +169,12 @@ about a minute before it gives up.
 On the Mac itself, the backend's local API only answers requests that carry a
 secret token made at each launch, so a web page or another program can't drive
 it. Each stream's URL has a random secret path, and This Mac playback stays on
-127.0.0.1. Watch history and the Apple TV pairing are kept in files only your
-user account can read. The bundled Python ignores user site-packages and
-Python environment variables such as `PYTHONHOME` and `PYTHONSTARTUP`.
+127.0.0.1. The stream server lets web pages read the stream
+(`Access-Control-Allow-Origin: *`), because a Cast receiver is a web player;
+without the secret path there is nothing to read. Watch history and the Apple
+TV pairing are kept in files only your user account can read. The bundled
+Python ignores user site-packages and Python environment variables such as
+`PYTHONHOME` and `PYTHONSTARTUP`.
 
 ## Why macOS warns about it
 
@@ -175,7 +190,7 @@ You don't have to take that on trust:
   repository by [`app/package-app.sh`](../app/package-app.sh): the SwiftUI app,
   the Python backend, ffmpeg compiled from its official source, Python from
   [python-build-standalone](https://github.com/astral-sh/python-build-standalone)
-  (checksum-verified) and pyatv from PyPI.
+  (checksum-verified) and pyatv and PyChromecast from PyPI.
 - Releases are built on GitHub by the
   [Release workflow](../.github/workflows/release.yml), which signs a record of
   what it built and from which commit. With the [GitHub CLI](https://cli.github.com),

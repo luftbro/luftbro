@@ -221,6 +221,9 @@ class HLSHandler(http.server.BaseHTTPRequestHandler):
             self.send_header("Accept-Ranges", "bytes")
             if file.suffix == ".m3u8":
                 self.send_header("Cache-Control", "no-cache")
+            # A Cast receiver is a web page: it may only read the stream when the
+            # server allows other origins. The secret path still guards it.
+            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             if not head:
                 with open(file, "rb") as f:

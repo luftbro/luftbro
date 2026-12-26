@@ -126,8 +126,8 @@ any other key and it's back. The switch next to the sleep timer turns this off.
 
 ### No account, no analytics
 
-No subscription either. The stream goes from your Mac to your Apple TV over
-your own network, and nothing about you or what you watch goes anywhere else.
+No subscription either. The stream goes from your Mac to your TV over your
+own network, and nothing about you or what you watch goes anywhere else.
 The one other request is a daily look at GitHub for a newer version, which you
 can turn off.
 
@@ -142,16 +142,20 @@ can turn off.
 - Resume or Start Over, and a list of recent files with how far you got.
 - Playback can move to another Apple TV in the middle of a film, and the Mac
   stays awake while it streams.
+- TVs with Google Cast built in (LG, Sony, Philips, Android and Google TV) play
+  the same stream, subtitles included, with no PIN. Over AirPlay those TVs
+  never show the subtitles, so a TV that has both is listed once, as its Cast
+  device.
 
 More in [Using Luftbro](docs/using.md).
 
 ## Install
 
 You need a Mac with Apple Silicon (M1 or later) on macOS 14 or later, and an
-Apple TV on the same network. I've tested it with tvOS 26. Without a TV it
-plays on the Mac. On an Intel Mac you can [build it yourself](docs/building.md).
+Apple TV or a TV with Google Cast on the same network. I've tested it with
+tvOS 26. Without a TV it plays on the Mac. On an Intel Mac you can [build it yourself](docs/building.md).
 
-Download `Luftbro-1.1.dmg` from the
+Download `Luftbro-1.2.dmg` from the
 [latest release](https://github.com/luftbro/luftbro/releases/latest), open it
 and drag Luftbro to Applications. Python and ffmpeg are inside the app, so
 there's nothing else to install.
@@ -174,10 +178,10 @@ The warning doesn't mean anything was found in the app, only that it isn't
 signed by a paid Apple developer account.
 [Here's why, and how to check it yourself](docs/how-it-works.md#why-macos-warns-about-it).
 
-Then pick your Apple TV in the menu at the top left. The first time you play to
-it, the TV shows a PIN to type into Luftbro. macOS asks whether to accept
-incoming network connections; allow them, because the Apple TV fetches the
-stream from your Mac.
+Then pick your TV in the menu at the top left. The first time you play to an
+Apple TV, it shows a PIN to type into Luftbro; a Cast TV needs none. macOS asks
+whether to accept incoming network connections; allow them, because the TV
+fetches the stream from your Mac.
 
 Luftbro checks GitHub for a newer version once a day and tells you when there
 is one. Nothing installs until you click Install.
@@ -199,13 +203,16 @@ air from the Mac to the TV, and a nod to AirPlay, which carries it.
 ## Licence and credits
 
 Luftbro is MIT-licensed, see [`LICENSE`](LICENSE). It uses
-[pyatv](https://pyatv.dev) to talk to the Apple TV and
-[FFmpeg](https://ffmpeg.org) for the video work. The download includes both
-(FFmpeg built from its source as LGPL); a build from source uses your own.
+[pyatv](https://pyatv.dev) to talk to the Apple TV,
+[PyChromecast](https://github.com/home-assistant-libs/pychromecast) for TVs
+with Google Cast and [FFmpeg](https://ffmpeg.org) for the video work. The
+download includes them (FFmpeg built from its source as LGPL); a build from
+source uses your own.
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) lists every dependency and
 its licence, with notes on the icon and the screenshots. The colour timeline
 is an idea borrowed from [@movieluts](https://www.instagram.com/movieluts/).
 
-Apple, Apple TV, AirPlay, macOS and tvOS are trademarks of Apple Inc. Luftbro is
-an independent project, not affiliated with or endorsed by Apple. Use it with
-video you have the right to play.
+Apple, Apple TV, AirPlay, macOS and tvOS are trademarks of Apple Inc. Google
+Cast, Google TV and Android TV are trademarks of Google LLC. Luftbro is an
+independent project, not affiliated with or endorsed by Apple or Google. Use
+it with video you have the right to play.

@@ -303,7 +303,7 @@ final class MockBackend: Backend {
             subtitle: sub.map { SessionSubtitle(id: $0.id, label: $0.label, codec: $0.codec, mode: $0.mode,
                                                 delay: r.subtitleDelay, scale: r.subtitleScale ?? 1) },
             stereo: r.stereo,
-            device: SessionDevice(id: d.id, name: d.name, address: d.address, model: d.model),
+            device: SessionDevice(id: d.id, name: d.name, address: d.address, model: d.model, kind: d.kind),
             streamUrl: "http://192.168.1.10:53211/master.m3u8",
             streamBitrateBps: Sim.bitrate, segmentDurationS: Sim.segDur,
             segmentsReady: 0, segmentsTotal: Sim.segTotal)

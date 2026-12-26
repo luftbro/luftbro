@@ -143,7 +143,9 @@ Next** (last 2½ min of an episode, or from the credits) is an inline row: Play 
 or Not Now; never autoplays. The next episode — from Play or loaded at the
 end — gets the audio/subtitle languages and stereo the session actually
 played (a forced subtitle track only stands in for a forced one), unless it
-was left part-way with tracks of its own. "Up next after …" on its ready
+was left part-way with tracks of its own. A file with neither history nor series
+choices starts with the subtitles last picked in a menu, by language
+(`SubtitleMemory`; only a pick counts, not a file's default). "Up next after …" on its ready
 screen goes once something plays. **Media keys / Control Center / AirPods**
 (`NowPlaying`) drive the same transport.
 
@@ -178,8 +180,8 @@ to it. Reachability is re-probed when Luftbro comes to the front and every
 30 s while it stays there (not behind other apps); a user's explicit TV
 choice is never overridden. *Launch restore*: the newest resumable history
 entry is loaded (never auto-played). When an episode is watched to the end,
-the next one is loaded ready to play. Pairing uses a PIN sheet; after success
-the pending Play continues. Empty state: dashed drop target ("Drop a video or
+the next one is loaded ready to play. Pairing (Apple TVs only; a Google Cast
+TV needs none) uses a PIN sheet; after success the pending Play continues. Empty state: dashed drop target ("Drop a video or
 press ⌘O") above the library.
 
 **This Mac** (`Store/LocalPlayer`, backend `local_player.py`): a device that is
@@ -376,8 +378,13 @@ buttons (−10 / +30) use the same path. The Playback menu lists all skips.
   The play queue (tvOS 18+) tells them apart the same way: the TV closes it
   when another app takes its playback over too, and reconnecting would send
   the film again and take the screen back from that app.
+  A Google Cast TV (backend `cast.py`) has neither: its receiver's media
+  status says the media ended (the film's end, Stop on the TV's remote,
+  another app or sender taking over), and a connection down for over 8 s
+  counts as lost and is retried the same way, loading the stream again.
   The end is logged with how the TV signalled it (closed connection, five
-  reports without media, or the queue's "stopped") and its last reported state; before the last 5 % of
+  reports without media, the queue's "stopped", or the receiver's idle
+  reason) and its last reported state; before the last 5 % of
   the film that is a warning, so it shows in the copied Diagnostics report.
 - `Backend` protocol with `LiveBackend` (spawns
   `.venv/bin/python -m luftbro serve --api-port 0` in `LUFTBRO_BACKEND_DIR`,

@@ -54,6 +54,9 @@ Open Diagnostics (⌥⌘I). The Summary names the likely cause, and *Copy Report
 - It's tested with tvOS 26.
 - Text subtitles can't be burned in (Homebrew's ffmpeg lacks libass), so they
   are always shown as soft subtitles, which the Apple TV draws itself.
+- TVs with AirPlay built in (LG, Samsung) never show the subtitles. Played
+  over Google Cast, which many of them also have, they do; a TV without Cast
+  (a Samsung, for one) plays without subtitles.
 - HDR is lost when video has to be re-encoded (AV1/VP9 HDR, or burning in
   picture subtitles on 10-bit HDR).
 - Without fast start (re-encoded video, formats other than MKV, WebM, MP4, M4V

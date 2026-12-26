@@ -5,9 +5,11 @@ child process and talks to it over HTTP on `127.0.0.1` (localhost only). All
 endpoints are JSON. Times are Unix epoch seconds (float). Bitrates are bits/s.
 Any field documented as `|null` may be null when unknown / not yet measured.
 
-The HLS stream for the Apple TV is served by a *separate* server, listening on
+The HLS stream for the TV is served by a *separate* server, listening on
 the interface facing the device (127.0.0.1 for This Mac) under a secret path;
-the app never talks to it directly.
+the app never talks to it directly. It sends `Access-Control-Allow-Origin: *`,
+because a Google Cast receiver is a web player; the secret path keeps the
+stream private.
 
 ## Launching the backend
 
@@ -22,7 +24,7 @@ LUFTBRO_READY {"port": 51234, "token": "b7Qk…"}
 ```
 The backend exits when its stdin is closed (i.e. when the app quits), so the
 app should keep a pipe to the child's stdin open. Backend logs go to stderr.
-`GET /api/health` → `{"ok": true, "version": "1.1", "missing_tools": []}`.
+`GET /api/health` → `{"ok": true, "version": "1.2", "missing_tools": []}`.
 
 ### Only the app may talk to the backend
 
@@ -255,26 +257,49 @@ To resume: `POST /api/play` with the entry's `audio`, `subtitle`, `device_id`,
   to keep the indicators current.
 - neither: return the cache (a scan is done first if there is none).
 
-Only video-capable AirPlay receivers are listed (speakers and this Mac are
-filtered out). Devices seen in earlier scans stay listed (persisted) with
-`status: "offline"` so a TV that is switched off doesn't just vanish.
+Only video-capable AirPlay receivers and Google Cast devices (Bonjour
+`_googlecast._tcp` with the video-out capability bit) are listed (speakers,
+speaker groups and this Mac are filtered out). A TV seen over both (the same
+IPv4 address) is listed once, as its Cast device, also among the persisted
+ones (see Google Cast TVs below). Devices seen in earlier scans stay listed
+(persisted) with `status: "offline"` so a TV that is switched off doesn't just vanish.
 ```json
 {
   "scanning": false,
   "devices": [
     {"id": "AA:BB:CC:DD:EE:FF", "name": "Living Room", "address": "192.168.1.20",
-     "model": "Apple TV 4K (gen 3)", "paired": true, "pairing_required": true,
-     "last_used": true,
+     "model": "Apple TV 4K (gen 3)", "kind": "airplay", "paired": true,
+     "pairing_required": true, "last_used": true,
      "status": "online", "reachable": true, "rtt_ms": 3.2,
      "last_seen": 1760977000.1, "probed_at": 1760977000.1}
   ]
 }
 ```
-- `status`: `online` (answers on its AirPlay port; `rtt_ms` = TCP connect time) |
+- `id`: the AirPlay device's identifier (often a MAC address), or
+  `"CAST:<uuid>"` for a Cast device (the TXT record's `id`, 32 lowercase hex
+  digits, no dashes).
+- `kind`: how it is played: `airplay`, `cast` (Google Cast), `local` (This Mac)
+  or `simulated`.
+- `status`: `online` (answers on its AirPlay port, a Cast device on its Cast
+  port, usually 8009; `rtt_ms` = TCP connect time) |
   `not_responding` (advertised but doesn't answer — usually asleep, may wake on
   Play; or blocked by the network) | `offline` (seen before, not on the network now).
 - Order: online first (lowest rtt first), then not_responding, then offline.
 - `POST /api/play` to an `offline` device returns `{"ok": false, "error": "... is offline"}`.
+
+### Google Cast TVs
+TVs with AirPlay built in play the stream over AirPlay but never load its
+subtitle rendition; over Cast, Google's Default Media Receiver plays the same
+stream (no re-encode) and shows the subtitle track marked DEFAULT. A Cast
+device has `paired` and `pairing_required` false; `/api/pair` refuses it.
+`model` is the TXT record's model name. In a session, pause, resume, seek and
+skip (in place), stop and volume work as for an Apple TV (`/api/control`).
+Stop quits the receiver app on the TV while it is still Luftbro's. The TV
+ending playback (the end of the film, Stop on its remote, another app or
+sender taking over) ends the session: `finished` in the last 5 %, else
+`stopped` with the resume point kept. A connection down for more than 8 s
+counts as lost: the session reconnects and loads the stream again where it
+was.
 
 ### `POST /api/pair` `{"device_id": "..."}`
 Starts pairing; the TV shows a PIN. Afterwards `state.pairing` is
@@ -365,9 +390,11 @@ Subtitles that drift:
 (`position` only for seek, absolute seconds; `seconds` only for skip, relative,
 negative = back; `step` "up" / "down" or `level` 0–100 for volume — the TV's
 volume through the Apple TV, which works it over HDMI-CEC or IR as set up in
-its Remotes and Devices settings; an error for This Mac and simulated devices). On a real Apple TV seek and skip move the playhead in place
+its Remotes and Devices settings, or a Cast TV's own volume; an error for This
+Mac and simulated devices). On a real Apple TV seek and skip move the playhead in place
 (~50 ms, via MediaRemote); if that is unavailable the backend falls back to
-restarting playback at the target (~2 s rebuffer).
+restarting playback at the target (~2 s rebuffer). On a Cast TV they are a
+Cast seek, also in place.
 Response `{"ok": true}` / `{"ok": false, "error": "..."}`.
 
 ### `POST /api/telemetry` `{"level": "basic" | "detailed"}`
@@ -415,7 +442,7 @@ via `session.id` changing and should clear its charts.
                  "text": null},              // mode "ocr": "fast" | "accurate" recognition
     "stereo": false,
     "device": {"id": "...", "name": "Living Room", "address": "192.168.1.20",
-               "model": "Apple TV 4K (gen 3)"},
+               "model": "Apple TV 4K (gen 3)", "kind": "airplay"},   // kind as in /api/devices
     "stream_url": "http://192.168.1.10:53211/m4xE9Qk2pTq1rZ8vLbN3Aw/master.m3u8",
     "stream_bitrate_bps": 10250000,
     "segment_duration_s": 6,
@@ -424,7 +451,8 @@ via `session.id` changing and should clear its charts.
     "start_position": 0.0,         // where this session started (resume / track switch)
     "last_seek_at": null,          // epoch of the latest seek, null if none
     "volume": {"supported": true,  // the TV's volume can be changed (control "volume")
-               "level": null},     // 0-100 when the device reports it (rarely for a TV)
+               "level": null},     // 0-100 when the device reports it (a Cast TV does;
+                                   //  an Apple TV driving a TV rarely)
     "timing": {"start_s": 1.3,     // Play → the TV playing (null until then)
                "seek_s": null},    // the latest jump → playing again
     "error": null                  // the raw failure message when phase is "failed"

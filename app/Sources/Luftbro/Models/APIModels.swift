@@ -204,6 +204,7 @@ struct Device: Decodable, Identifiable, Hashable {
     var name: String?
     var address: String?
     var model: String?
+    var kind: String?          // airplay | cast | local | simulated
     var paired: Bool?
     var pairingRequired: Bool?
     var lastUsed: Bool?
@@ -214,6 +215,7 @@ struct Device: Decodable, Identifiable, Hashable {
     var probedAt: Double?
 
     var displayName: String { name ?? id }
+    var deviceKind: DeviceKind { DeviceKind(kind) }
     var needsPairing: Bool { (pairingRequired ?? false) && !(paired ?? false) }
     var reachability: DeviceReachability {
         switch status?.lowercased() {
@@ -435,6 +437,33 @@ struct SessionDevice: Decodable, Equatable {
     var name: String?
     var address: String?
     var model: String?
+    var kind: String?
+
+    var deviceKind: DeviceKind { DeviceKind(kind) }
+}
+
+/// How a device is played, as the backend names it (`kind`).
+enum DeviceKind: String {
+    case airplay, cast, local, simulated
+
+    init(_ kind: String?) { self = kind.flatMap(DeviceKind.init(rawValue:)) ?? .airplay }
+
+    var symbol: String {
+        switch self {
+        case .airplay, .simulated: return "airplayvideo"
+        case .cast: return "tv"
+        case .local: return "laptopcomputer"
+        }
+    }
+
+    /// The protocol, where it tells TVs apart; nil for This Mac and the simulator.
+    var label: String? {
+        switch self {
+        case .airplay: return "AirPlay"
+        case .cast: return "Google Cast"
+        case .local, .simulated: return nil
+        }
+    }
 }
 
 struct Prep: Decodable, Equatable {

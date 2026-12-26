@@ -9,7 +9,7 @@ extension AppModel {
     struct SeriesChoice: Codable {
         var audio: AudioTrack?
         var subtitle: SubtitleTrack?     // nil: off, or a track no longer known
-        var subtitleOff: Bool            // turned off although the file offered a default
+        var subtitleOff: Bool            // turned off although there were subtitles to start with
         var stereo: Bool
         var subtitleDelay: Double
         var subtitleScale: Double?      // nil: no stretch
@@ -40,16 +40,19 @@ extension AppModel {
         Self.seriesChoices[key] = SeriesChoice(
             audio: p.audioTracks.first { $0.id == audio },
             subtitle: subtitle == 0 ? nil : p.subtitleTracks.first { $0.id == subtitle },
-            subtitleOff: subtitle == 0 && (p.defaultSubtitle ?? 0) != 0,
+            subtitleOff: subtitle == 0 && Self.offersSubtitles(p),
             stereo: stereo,
             subtitleDelay: subtitle == 0 ? 0 : delay,
             subtitleScale: subtitle == 0 || scale == 1 ? nil : scale)
     }
 
-    /// When an episode is opened without choices of its own.
+    /// When an episode is opened without choices of its own. A series that says
+    /// nothing about subtitles leaves them as they are.
     func applySeriesChoices(to p: ProbeResult) {
         guard let key = Self.seriesKey(p), let c = Self.seriesChoices[key] else { return }
-        (audioID, subtitleID) = Self.carryOver(audio: c.audio, subtitle: c.subtitle, keepOff: c.subtitleOff, to: p)
+        let tracks = Self.carryOver(audio: c.audio, subtitle: c.subtitle, keepOff: c.subtitleOff, to: p)
+        audioID = tracks.audio
+        if c.subtitle != nil || c.subtitleOff { subtitleID = tracks.subtitle }
         stereo = c.stereo
         subtitleDelay = subtitleID == 0 ? 0 : c.subtitleDelay
         subtitleScale = subtitleID == 0 ? 1 : c.subtitleScale ?? 1

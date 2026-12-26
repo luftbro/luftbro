@@ -235,7 +235,7 @@ class Session:
             side_tasks.append(asyncio.ensure_future(self._sample_loop(workdir)))
             # Connect to the TV while ffmpeg works instead of after it.
             self._early_connect = asyncio.ensure_future(self.devices.connect(self.conf))
-            if not airplay.is_simulated(self.conf):
+            if not airplay.plays_itself(self.conf):
                 self._remote_task = asyncio.ensure_future(self._connect_remote())
             if fast:
                 started = time.monotonic()
@@ -262,7 +262,8 @@ class Session:
             self._set_phase("connecting")
             side_tasks.append(asyncio.ensure_future(self._rtt_loop()))
             airplay.add_playback_listener(self._on_playback_info)
-            self._set_phase("buffering", message="Sent stream to Apple TV, waiting for playback"
+            self._set_phase("buffering", message=f"Sent stream to {airplay.player_name(self.conf)}, "
+                            "waiting for playback"
                             + (f" (from {self.start_position:.0f} s)" if self.start_position else ""))
             await self._play_until_done(self.start_position)
             self._end_stall()
@@ -313,7 +314,7 @@ class Session:
         opened, a seek falls back to reconnecting and queueing the (already
         prepared) stream again at the new position - a short rebuffer.
         """
-        if self._remote_task is None and not airplay.is_simulated(self.conf):
+        if self._remote_task is None and not airplay.plays_itself(self.conf):
             self._remote_task = asyncio.ensure_future(self._connect_remote())
         attempt = 0
         try:
@@ -322,7 +323,8 @@ class Session:
                 try:
                     self.atv = await self._take_connection()
                     self._play_task = asyncio.ensure_future(
-                        self.atv.stream.play_url(self.stream_url, position=position))
+                        self.atv.stream.play_url(self.stream_url, position=position,
+                                                 **self._now_playing()))
                     try:
                         await self._play_task
                     except asyncio.CancelledError:
@@ -340,7 +342,8 @@ class Session:
                     delay = RECONNECT_DELAYS[attempt]
                     attempt += 1
                     position = self.playback["position"] if self.playback["position"] is not None else position
-                    message = (f"Connection to the Apple TV lost ({e}); reconnecting in {delay} s "
+                    message = (f"Connection to the {airplay.player_name(self.conf)} lost ({e}); "
+                               f"reconnecting in {delay} s "
                                f"(attempt {attempt} of {len(RECONNECT_DELAYS)}, from {position:.0f} s)")
                     if self.phase == "connecting":
                         self.telemetry.event("warn", "app", message)    # each attempt, not only the first
@@ -360,6 +363,15 @@ class Session:
                 self._remote.close()
                 self._remote = None
 
+    def _now_playing(self):
+        """Title and subtitle for a Cast receiver's own screen (an Apple TV
+        reads them from the master playlist's session data)."""
+        if not airplay.is_cast(self.conf):
+            return {}
+        info = names.parse(self.media.path)
+        detail = info.get("episode_title") or (str(info["year"]) if info.get("year") else None)
+        return {"title": info["title"], "subtitle": detail}
+
     def _renew_remote(self):
         """The MediaRemote connection (seek, skip) went down with the TV's: open it again."""
         if self._remote_task:
@@ -367,7 +379,7 @@ class Session:
         if self._remote:
             self._remote.close()
             self._remote = None
-        if not airplay.is_simulated(self.conf):
+        if not airplay.plays_itself(self.conf):
             self._remote_task = asyncio.ensure_future(self._connect_remote())
 
     async def _take_connection(self):
@@ -449,7 +461,7 @@ class Session:
         if not self._logged_keys and info:
             self._logged_keys = True
             extra = sorted(set(info) - set(PLAYBACK_REPORT_KEYS))
-            self.telemetry.event("info", "airplay", "Apple TV playback report keys: "
+            self.telemetry.event("info", "airplay", f"{airplay.player_name(self.conf)} playback report keys: "
                                  + ", ".join(sorted(info)) + (f" (extra: {extra})" if extra else ""))
         if "error" in info:
             err = info["error"]
@@ -662,7 +674,7 @@ class Session:
             self._set_phase("finished", message="Playback finished")
             self._save_history(finished=True)
         else:
-            where = "" if airplay.is_local(self.conf) else " on the Apple TV"
+            where = "" if airplay.is_local(self.conf) else f" on the {airplay.player_name(self.conf)}"
             self._set_phase("stopped", message=f"Stopped{where}")
             self._save_history()
 
@@ -684,7 +696,8 @@ class Session:
                     f"said {state}" + (f" with {ahead:.0f} s buffered" if ahead is not None else ""))
         where = f" at {pb['position']:.0f} s" if pb["position"] is not None else ""
         self.telemetry.event("info" if finished else "warn", "airplay",
-                             f"Apple TV ended playback{where}: {self._end_signal}; {last}")
+                             f"{airplay.player_name(self.conf)} ended playback{where}: "
+                             f"{self._end_signal}; {last}")
         self._end_signal = None
 
     def _save_history(self, finished=False, background=False):
@@ -871,7 +884,7 @@ class Session:
         if self.media.duration:
             position = min(position, self.media.duration - 1)
         self._begin_seek(position)
-        if airplay.is_simulated(self.conf):
+        if airplay.plays_itself(self.conf):
             await airplay.send_command(f"/scrub?position={position:.3f}")
             # Where it is going, so a quick second jump starts from there.
             self.playback["position"] = position
@@ -902,6 +915,14 @@ class Session:
             raise RuntimeError("This Mac plays through the Mac's own volume")
         if airplay.is_simulated(self.conf):
             raise RuntimeError("a simulated device has no volume")
+        if airplay.is_cast(self.conf):
+            player = getattr(self.atv, "player", None)
+            if player is None:
+                raise RuntimeError("the TV isn't playing yet")
+            if level is None and step not in ("up", "down"):
+                raise ValueError(f"volume needs step up/down or a level, not {step!r}")
+            await player.set_volume(level=None if level is None else float(level), step=step)
+            return
         rc = self._remote
         if rc is None:
             raise RuntimeError("the Apple TV's remote control isn't connected yet")
@@ -916,6 +937,11 @@ class Session:
         """{"supported", "level"}: can the TV's volume be changed from here, and
         its level when the device reports one (an Apple TV driving a TV over
         CEC usually doesn't)."""
+        if airplay.is_cast(self.conf):
+            player = getattr(self.atv, "player", None)
+            level = getattr(player, "volume_level", None)
+            return {"supported": player is not None,
+                    "level": round(level * 100, 1) if level is not None else None}
         rc = self._remote
         if rc is None or airplay.is_simulated(self.conf) or airplay.is_local(self.conf):
             return {"supported": False, "level": None}
@@ -1002,7 +1028,8 @@ class Session:
             "stereo": self.stereo,
             "device": {"id": self.conf.identifier, "name": self.conf.name,
                        "address": str(self.conf.address),
-                       "model": airplay.device_model(self.conf)},
+                       "model": airplay.device_model(self.conf),
+                       "kind": airplay.device_kind(self.conf)},
             "stream_url": self.stream_url,
             "stream_bitrate_bps": self.stream_bitrate,
             "segment_duration_s": SEGMENT_SECONDS,
