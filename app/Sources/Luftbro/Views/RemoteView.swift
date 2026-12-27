@@ -12,8 +12,7 @@ struct RemoteLayout: View {
     /// How far the film's backdrop reaches below the toolbar: fixed, about the
     /// remote's height. Following the remote's own height, it would shrink and
     /// grow whenever another file is clicked (a shorter "Reading file…" step,
-    /// then a remote a few points taller or shorter); the library's glow under
-    /// it carries the colours on.
+    /// then a remote a few points taller or shorter).
     static let backdropHeight: CGFloat = 400
     /// Scroll target: the transport stays in view when the drawer opens.
     static let transportID = "transport"
@@ -81,14 +80,10 @@ struct RemoteLayout: View {
             // instead (RootView), so it also runs under the toolbar.
             .background(alignment: .top) {
                 if #unavailable(macOS 15.0) {
-                    ZStack(alignment: .top) {
-                        LibraryWash(palette: model.washPalette, fallback: look?.backdrop)
-                        AmbientBackdrop(image: look?.backdrop, scene: model.backdropScene)
-                            .frame(height: min(Self.backdropHeight, geo.size.height))
-                    }
+                    AmbientBackdrop(image: look?.backdrop, scene: model.backdropScene)
+                        .frame(height: min(Self.backdropHeight, geo.size.height))
                 }
             }
-            .tint(look?.tint)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
                 if abs(y - model.remoteTop) > 0.5 { model.remoteTop = y }
             }
@@ -407,7 +402,7 @@ struct Filmstrip: View {
     /// Development aid for snapshots: pretend the pointer hovers at this fraction.
     private let snapshotHover = ProcessInfo.processInfo.environment["LUFTBRO_SNAPSHOT_HOVER"].flatMap(Double.init)
 
-    static let height: CGFloat = 46
+    static let height: CGFloat = 32
     private static let space = "filmstrip"
     /// Sprocket band at the top and bottom of the film.
     private static let band: CGFloat = 7
@@ -553,12 +548,14 @@ struct Filmstrip: View {
     }
 
     /// The film as bands of colour, one per 10 s (like a movie barcode), with a
-    /// soft sheen top to bottom so it reads as a surface, not flat bars.
+    /// soft sheen top to bottom so it reads as a surface, not flat bars. Muted,
+    /// so the title and the playhead stay the first things seen.
     private func paletteStrip(_ palette: NSImage, width w: CGFloat, played: CGFloat) -> some View {
         Image(nsImage: palette)
             .resizable()
             .interpolation(.none)
             .frame(width: w, height: Self.height)
+            .saturation(0.6)
             .overlay {
                 LinearGradient(stops: [.init(color: .black.opacity(0.18), location: 0),
                                        .init(color: .clear, location: 0.3),
@@ -567,8 +564,8 @@ struct Filmstrip: View {
                                startPoint: .top, endPoint: .bottom)
             }
             .overlay(alignment: .leading) {
-                // Played part dimmed.
-                Rectangle().fill(Color.black.opacity(0.4)).frame(width: played)
+                // Played part well dimmed: where the film is shows at a glance.
+                Rectangle().fill(Color.black.opacity(0.65)).frame(width: played)
             }
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
@@ -732,16 +729,12 @@ struct RoundButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: size * 0.36, weight: .semibold))
-            .foregroundStyle(prominent ? Color.white : Color.primary)
+            .foregroundStyle(prominent ? Brand.ink : Color.primary)
             .frame(width: size, height: size)
             .background {
                 if prominent {
-                    // The accent (the film's, or Brand's), lit from above,
-                    // with its own glow under it.
                     Circle().fill(.tint)
-                        .overlay(Circle().fill(LinearGradient(colors: [.white.opacity(hovering ? 0.28 : 0.2), .clear],
-                                                              startPoint: .top, endPoint: .center)))
-                        .tintGlow(Circle(), radius: size * 0.2)
+                        .overlay(Circle().fill(Color.white.opacity(hovering ? 0.12 : 0)))
                 } else {
                     // A soft surface: lighter at the top, a hairline edge.
                     Circle().fill(LinearGradient(colors: [Color.primary.opacity(hovering ? 0.18 : 0.12),
@@ -835,20 +828,6 @@ private struct TileBackground: View {
     }
 }
 
-extension View {
-    /// The warm light under a primary button, in the accent (Brand: the
-    /// screen's glow in the dark room).
-    func tintGlow(_ shape: some Shape, radius: CGFloat = 14) -> some View {
-        background {
-            shape.fill(.tint)
-                .blur(radius: radius)
-                .opacity(0.55)
-                .offset(y: radius * 0.4)
-                .allowsHitTesting(false)
-        }
-    }
-}
-
 // MARK: - Now playing bar
 
 /// Docked at the bottom while something plays and another file is on
@@ -856,14 +835,9 @@ extension View {
 struct NowPlayingBar: View {
     @Environment(AppModel.self) private var model
 
-    /// "Playing on Bedroom · Google Cast".
-    static func playingOn(_ device: SessionDevice?) -> String {
-        let on = "Playing on \(device?.name ?? "Apple TV")"
-        return device?.deviceKind.label.map { "\(on) · \($0)" } ?? on
-    }
-
     var body: some View {
         let file = model.live?.session?.file
+        let device = model.live?.session?.device
         let title = file?.name.map { Fmt.name($0, file?.nameInfo).title } ?? "Now playing"
         HStack(spacing: 10) {
             Button { model.togglePause() } label: {
@@ -876,8 +850,12 @@ struct NowPlayingBar: View {
                 HStack(spacing: 6) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(title).font(.callout.weight(.semibold)).lineLimit(1)
-                        Text(model.isPaused ? "Paused" : Self.playingOn(model.live?.session?.device))
-                            .font(.caption).foregroundStyle(.washSecondary).lineLimit(1)
+                        HStack(spacing: 5) {
+                            (device?.deviceKind ?? .airplay).icon
+                                .accessibilityLabel(device?.deviceKind.label ?? "")
+                            Text((model.isPaused ? "Paused on " : "Playing on ") + (device?.name ?? "Apple TV"))
+                        }
+                        .font(.caption).foregroundStyle(.washSecondary).lineLimit(1)
                     }
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(.washSecondary)
@@ -955,10 +933,7 @@ struct EmptyDropView: View {
                 .frame(maxWidth: 320)
             HStack {
                 Button("Choose File…") { model.presentOpenPanel() }
-                    .controlSize(.large)
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .tintGlow(Capsule(), radius: 10)
+                    .buttonStyle(AccentButtonStyle(large: true))
                     .keyboardShortcut(.defaultAction)
                 if model.isMock {
                     Button("Sample") { Task { await model.openFile(path: AppModel.sampleMoviePath) } }
@@ -977,9 +952,9 @@ struct EmptyDropView: View {
         .frame(maxWidth: .infinity, minHeight: 300)
         .background {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(targeted ? Color.accentColor.opacity(0.08) : Color.clear)
+                .fill(targeted ? Brand.tint.opacity(0.08) : Color.clear)
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(targeted ? Color.accentColor : Color(nsColor: .tertiaryLabelColor),
+                .strokeBorder(targeted ? Brand.tint : Color(nsColor: .tertiaryLabelColor),
                               style: StrokeStyle(lineWidth: targeted ? 2.5 : 1.5, dash: [8, 6]))
         }
         .animation(.easeOut(duration: 0.15), value: targeted)

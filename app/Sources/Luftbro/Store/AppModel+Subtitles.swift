@@ -2,8 +2,8 @@ import Foundation
 
 /// Subtitle delay and stretch, and the text recognition (OCR) of picture subtitles.
 ///
-/// A cue at t shows at t × scale + delay. The scale only comes from Sync
-/// Automatically, for subtitles that drift (made for another frame rate);
+/// A cue at t shows at t × scale + delay. The scale only comes from Fix
+/// Subtitle Timing, for subtitles that drift (made for another frame rate);
 /// the delay is the offset on top of it, which the Delay picker and H / J
 /// move as always. "Use the File’s Timing" drops both.
 extension AppModel {
@@ -48,7 +48,7 @@ extension AppModel {
         setSubtitleTiming(delay: value, scale: shownSubtitleScale)
     }
 
-    /// Delay and stretch together (Sync Automatically, "Use the File’s
+    /// Delay and stretch together (Fix Subtitle Timing, "Use the File’s
     /// Timing"): one restart mid-playback.
     func setSubtitleTiming(delay: Double, scale: Double) {
         guard subtitleDelayApplies else { return }
@@ -160,17 +160,25 @@ extension AppModel {
         savedDelays[path].map { ($0.delay, $0.scale ?? 1) }
     }
 
-    // MARK: Sync Automatically
+    // MARK: Fix Subtitle Timing
 
     /// The subtitle track a delay would go to: the playing one in the player, else Setup's.
     private var subtitleToSync: SubtitleTrack? {
         showsPlayer ? sessionTracks?.subtitleTracks.first { $0.id == sessionSubtitleID } : selectedSubtitle
     }
 
-    /// Sync Automatically can run: subtitles are on, they are text (or picture
+    /// Fix Subtitle Timing can run: subtitles are on, they are text (or picture
     /// subtitles read as text; burned-in ones have no times to move).
     var subtitleSyncApplies: Bool {
         subtitleDelayApplies && subtitleToSync.map { !$0.burnsIn } == true
+    }
+
+    /// The Playback menu's item: where H / J work, except from the This Mac
+    /// window while the main window shows another file, whose subtitles it
+    /// would measure.
+    var subtitleSyncMenuApplies: Bool {
+        subtitleDelayKeysApply && subtitleSyncApplies && !subtitleSyncWorking
+            && (showsPlayer || !playerWindowIsKey)
     }
 
     /// Measure where the subtitles fit the speech (the backend listens to a
@@ -198,7 +206,8 @@ extension AppModel {
                     status = try await backend.subtitleSync(path: path, subtitle: sub.id, audio: audio)
                 } catch {
                     finishSubtitleSync(token: token, inPlayer: inPlayer,
-                                       "Couldn’t sync the subtitles: \(error.localizedDescription)", symbol: "exclamationmark.triangle")
+                                       Self.syncLine("Couldn’t fix the subtitle timing: \(error.localizedDescription)", inPlayer: inPlayer),
+                                       symbol: "exclamationmark.triangle")
                     return
                 }
                 guard !Task.isCancelled, self.subtitleSyncToken == token else { return }
@@ -220,6 +229,13 @@ extension AppModel {
 
     private static let syncingText = "Finding where the subtitles fit…"
 
+    /// The player's status line has room for some fifty characters between the
+    /// times and cuts longer ones in the middle: there an outcome is its first
+    /// clause, and the tile below shows the delay.
+    private static func syncLine(_ text: String, inPlayer: Bool) -> String {
+        inPlayer ? String(text.prefix { $0 != ":" }) : text
+    }
+
     /// The "finding" line goes when the answer no longer applies.
     private func dropSubtitleSyncNote(inPlayer: Bool) {
         if inPlayer, statusHint?.text == Self.syncingText { statusHint = nil }
@@ -229,14 +245,15 @@ extension AppModel {
     private func finishSubtitleSync(token: Int, inPlayer: Bool, _ status: SubtitleSyncStatus) {
         guard status.status == "done" else {
             finishSubtitleSync(token: token, inPlayer: inPlayer,
-                               "Couldn’t sync the subtitles" + (status.note.map { ": \($0)" } ?? ""),
+                               Self.syncLine("Couldn’t fix the subtitle timing" + (status.note.map { ": \($0)" } ?? ""), inPlayer: inPlayer),
                                symbol: "exclamationmark.triangle")
             return
         }
         guard let offset = status.offset else {
             // A drift no stretch fits, or nothing stood out: said as the
             // backend puts it, nothing applied.
-            finishSubtitleSync(token: token, inPlayer: inPlayer, status.note ?? "Couldn’t tell where the subtitles fit",
+            finishSubtitleSync(token: token, inPlayer: inPlayer,
+                               Self.syncLine(status.note ?? "Couldn’t tell where the subtitles fit", inPlayer: inPlayer),
                                symbol: "captions.bubble")
             return
         }
@@ -250,15 +267,15 @@ extension AppModel {
         } else if scale != 1 {
             setSubtitleTiming(delay: new, scale: scale)
             text = "Subtitles " + SubtitleMenuContent.stretchText(scale).lowercased()
-            if new != 0 { text += ", delay " + SubtitleMenuContent.delayText(new) }
+            if new != 0, !inPlayer { text += ", delay " + SubtitleMenuContent.delayText(new) }
         } else {
             setSubtitleTiming(delay: new, scale: 1)
             let moved = abs(new - current)
             text = moved < 0.05 ? "Subtitles no longer stretched"
                 : String(format: "Subtitles moved %.1f s %@", moved, new > current ? "later" : "earlier")
-            if new != 0 { text += " (delay " + SubtitleMenuContent.delayText(new) + ")" }
+            if new != 0, !inPlayer { text += " (delay " + SubtitleMenuContent.delayText(new) + ")" }
         }
-        if status.method == "energy" { text += " · from loudness alone, less reliable" }
+        if status.method == "energy" { text += inPlayer ? " · rough estimate" : " · from loudness alone, less reliable" }
         finishSubtitleSync(token: token, inPlayer: inPlayer, text, symbol: "captions.bubble")
     }
 
@@ -269,9 +286,10 @@ extension AppModel {
 
     /// One line, in place: the player's status line (its hint slot), or the
     /// ready screen's note under the tiles. Nothing else moves.
-    private func showSubtitleSyncNote(_ text: String, symbol: String, inPlayer: Bool, seconds: Double) {
+    func showSubtitleSyncNote(_ text: String, symbol: String, inPlayer: Bool, seconds: Double) {
         if inPlayer {
             showStatusHint(text, symbol: symbol, seconds: seconds)
+            localPlayer.flash(symbol, text)         // This Mac's window may cover the remote
             return
         }
         subtitleSyncNote = StatusHint(text: text, symbol: symbol)

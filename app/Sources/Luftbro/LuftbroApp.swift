@@ -40,6 +40,7 @@ struct LuftbroApp: App {
 struct AppCommands: Commands {
     let model: AppModel
     @AppStorage(AppModel.darkScreenKey) private var darkScreen = true
+    @AppStorage(AppModel.autoNextKey) private var autoNext = true
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -122,9 +123,17 @@ struct AppCommands: Commands {
                 .disabled(!model.subtitleDelayKeysApply)
             Button("Subtitles Later (J)") { model.nudgeSubtitleDelay(by: AppModel.subtitleDelayStep) }
                 .disabled(!model.subtitleDelayKeysApply)
+            Button(SubtitleMenuContent.fixTimingTitle(working: model.subtitleSyncWorking)) { model.syncSubtitlesAutomatically() }
+                .disabled(!model.subtitleSyncMenuApplies)
+            if model.subtitleSearchOffered {
+                Button("Find Subtitles Online…") { model.findSubtitlesOnline() }
+                    .disabled(!model.canSearchSubtitles)
+            }
             Divider()
             Menu("Sleep Timer") { SleepTimerItems().environment(model) }
                 .disabled(!model.canControl)
+            Toggle("Play Next Episode Automatically", isOn: Binding(
+                get: { autoNext }, set: { autoNext = $0; model.autoNextChanged($0) }))
             Toggle("Mac Volume Keys Control the TV", isOn: Binding(
                 get: { VolumeKeys.shared.enabled }, set: { VolumeKeys.shared.enabled = $0 }))
             // The same switch as in Settings and the player; on This Mac the screen stays lit regardless.
@@ -142,8 +151,10 @@ struct AppCommands: Commands {
                 .disabled(!model.libraryHasKeyFocus)
             Button("Last in Library (⌥↓)") { model.moveLibrarySelection(toLast: true) }
                 .disabled(!model.libraryHasKeyFocus)
+            Button("Remove from Recent (⌫)") { model.removableLibrarySelection.map(model.removeFromRecents) }
+                .disabled(!model.libraryHasKeyFocus || model.removableLibrarySelection == nil)
             Divider()
-            Button("Scan for Apple TVs") { Task { await model.loadDevices(refresh: true) } }
+            Button("Scan for TVs") { Task { await model.loadDevices(refresh: true) } }
                 .keyboardShortcut("r")
                 .disabled(model.scanning || model.backendStatus != .running)
         }
@@ -163,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let m = AppModel.current {
             if m.pairingDeviceID != nil { m.cancelPairing() }
             m.alert = nil
+            m.subtitleSearch = nil
         }
         for (window, sheet) in sheets where window.attachedSheet === sheet { window.endSheet(sheet) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NSApp.terminate(nil) }
@@ -185,7 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         MainActor.assumeIsolated {
-            // Dark only: the film's colours glow on it, and there is one look to get right.
+            // Dark only: the film's backdrop needs it, and there is one look to get right.
             NSApp.appearance = NSAppearance(named: .darkAqua)
             Snapshotter.scheduleIfRequested()
             VolumeKeys.shared.startIfEnabled()
@@ -304,6 +316,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 if handled { return nil }
             }
+            // ⌫: the library's selected file out of Recent (never the file on
+            // the disk). A held key removes one, not the whole list.
+            if event.keyCode == 51, mods.isEmpty,
+               !(responder is NSText), !(responder is NSTableView),
+               event.window?.attachedSheet == nil,
+               event.window?.identifier?.rawValue.hasPrefix("main") == true {
+                let handled = MainActor.assumeIsolated { () -> Bool in
+                    guard let m = AppModel.current, m.backendStatus == .running, m.pairingDeviceID == nil,
+                          m.keyFocus == .library else { return false }
+                    if event.isARepeat { return true }
+                    guard let path = m.removableLibrarySelection else { return false }
+                    m.removeFromRecents(path)
+                    return true
+                }
+                if handled { return nil }
+            }
             // Return / Enter on the ready screen: play the selected file. Only when
             // there is one to play (else Return stays with the default button,
             // e.g. "Choose File…"), and not in the Diagnostics tables.
@@ -397,8 +425,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if event.window?.attachedSheet != nil || event.window?.isSheet == true { return event }
             let handled = MainActor.assumeIsolated { () -> Bool in
                 guard let m = AppModel.current else { return false }
-                // The This Mac window: what it shows. The main window: what the
-                // library has selected, wherever Tab focus is.
+                // What plays, pauses; with nothing playing, the main window
+                // starts what the library has selected, wherever Tab focus is.
                 guard !inPlayerWindow else {
                     guard m.canControl else { return false }
                     if !m.spaceRunsMarker() { m.togglePause() }

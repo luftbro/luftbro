@@ -27,8 +27,8 @@ struct RootView: View {
         // this window never changes width, so nothing in it moves.
         detail
             .frame(width: Self.width)
-        // The film's accent everywhere, the drawer and toolbar included.
-        .tint(model.ambience?.tint)
+        // One accent everywhere, the drawer and toolbar included.
+        .tint(Brand.tint)
         .frame(minHeight: 640)
         .navigationTitle(title)
         .navigationSubtitle(subtitle)
@@ -46,6 +46,9 @@ struct RootView: View {
         .task { await model.start() }
         .sheet(isPresented: Binding(get: { model.pairingDeviceID != nil }, set: { if !$0 { model.cancelPairing() } })) {
             PinSheet().environment(model)
+        }
+        .sheet(item: $model.subtitleSearch) { s in
+            SubtitleSearchSheet(search: s).environment(model).tint(Brand.tint)
         }
         .alert(item: $model.alert) { a in
             Alert(title: Text(a.title), message: Text(a.message))
@@ -164,8 +167,7 @@ private struct ClearToolbar: ViewModifier {
 
 /// The remote's ambience as the window's background: from the top of the
 /// window (under the toolbar) to about where the library starts (a fixed
-/// height, `RemoteLayout.backdropHeight`),
-/// over a fainter wash of the same colours under the library.
+/// height, `RemoteLayout.backdropHeight`); the library is on the plain window.
 private struct WindowBackdrop: ViewModifier {
     @Environment(AppModel.self) private var model
 
@@ -177,9 +179,7 @@ private struct WindowBackdrop: ViewModifier {
                         .frame(height: min(model.remoteTop + RemoteLayout.backdropHeight, geo.size.height))
                         .frame(maxHeight: .infinity, alignment: .top)
                 }
-                .background {
-                    LibraryWash(palette: model.washPalette, fallback: model.ambience?.backdrop).background(.background)
-                }
+                .background(.background)
             }
         } else {
             content

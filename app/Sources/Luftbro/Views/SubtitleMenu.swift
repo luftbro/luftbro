@@ -12,6 +12,7 @@ struct SubtitleMenuState: Hashable {
     var scale: Double
     var syncWorking: Bool
     var syncApplies: Bool
+    var searchOffered: Bool
 }
 
 extension AppModel {
@@ -19,14 +20,18 @@ extension AppModel {
         SubtitleMenuState(path: probe.path, trackIDs: probe.subtitleTracks.map(\.id),
                           selected: inPlayer ? sessionSubtitleID : subtitleID,
                           delay: shownSubtitleDelay, scale: shownSubtitleScale,
-                          syncWorking: subtitleSyncWorking, syncApplies: subtitleSyncApplies)
+                          syncWorking: subtitleSyncWorking,
+                          // The This Mac window's menu, while the main window shows
+                          // another file: the measurement would be of that file.
+                          syncApplies: subtitleSyncApplies && (!inPlayer || showsPlayer),
+                          searchOffered: subtitleSearchOffered && (!inPlayer || showsPlayer))
     }
 }
 
 /// The subtitle menu's content, shared by the ready view, the player and the
-/// This Mac window: the Delay submenu first (also shows a stretch Sync
-/// Automatically has applied), where a long list of tracks can't push it out
-/// of sight, then the tracks (picture subtitles marked "shown as text" when
+/// This Mac window: Fix Subtitle Timing and the Delay submenu (also shows a
+/// stretch the fix has applied) first, where a long list of tracks can't push
+/// them out of sight, then the tracks (picture subtitles marked "shown as text" when
 /// they are read with OCR).
 struct SubtitleMenuContent: View {
     @Environment(AppModel.self) private var model
@@ -39,16 +44,14 @@ struct SubtitleMenuContent: View {
         // One pick is one restart; H / J (Playback menu) nudge by half a second.
         let delay = state.delay
         let scale = state.scale
+        // The backend listens to a few minutes of the audio and sets the
+        // delay to where the subtitles fit the speech (stretching them too
+        // when they drift); while it does, the item says so.
+        Button(Self.fixTimingTitle(working: state.syncWorking)) {
+            model.syncSubtitlesAutomatically()
+        }
+        .disabled(!state.syncApplies || state.syncWorking)
         Menu("Delay: \(Self.delayText(delay))") {
-            // The backend listens to a few minutes of the audio and sets the
-            // delay to where the subtitles fit the speech (stretching them too
-            // when they drift); while it does, the item says so (and nothing
-            // else on screen changes).
-            Button(state.syncWorking ? "Syncing…" : "Sync Automatically") {
-                model.syncSubtitlesAutomatically()
-            }
-            .disabled(!state.syncApplies || state.syncWorking)
-            Divider()
             // A stretch is a fact about the subtitle file, not a choice among
             // the delays: one line saying so, and a way back to the file's own
             // times. The picker below moves the delay on top of it.
@@ -79,6 +82,15 @@ struct SubtitleMenuContent: View {
         }
         .pickerStyle(.inline)
         .labelsHidden()
+        if state.searchOffered {
+            Divider()
+            Button("Find Subtitles Online…") { model.findSubtitlesOnline() }
+        }
+    }
+
+    /// The item's name, here and in the Playback menu.
+    static func fixTimingTitle(working: Bool) -> String {
+        working ? "Fixing Subtitle Timing…" : "Fix Subtitle Timing"
     }
 
     /// The fixed choices, plus the current delay when it is none of them
@@ -125,7 +137,48 @@ struct SubtitleMenuContent: View {
     }
 }
 
-/// One quiet line in the ready view while Sync Automatically listens, and
+/// "Fix timing" on the subtitle tile, for subtitles that don't match the
+/// speech: the menu's Fix Subtitle Timing, one click away. Over the tile, in
+/// the caption's line, so it neither opens the menu nor moves anything. A
+/// film without any subtitles gets "Find online" there instead.
+struct SubtitleTileButton: View {
+    @Environment(AppModel.self) private var model
+    let probe: ProbeResult?
+    @State private var hovering = false
+
+    var body: some View {
+        if model.subtitleSyncApplies {
+            link(model.subtitleSyncWorking ? "Fixing…" : "Fix timing", enabled: !model.subtitleSyncWorking) {
+                model.syncSubtitlesAutomatically()
+            }
+            .help("Subtitles too early or late? Luftbro listens to the speech and moves them to fit")
+            .accessibilityLabel("Fix Subtitle Timing")
+        } else if model.canSearchSubtitles, probe?.subtitleTracks.isEmpty == true {
+            link("Find online", enabled: true) { model.findSubtitlesOnline() }
+                .help("Look for subtitles on OpenSubtitles.com")
+                .accessibilityLabel("Find Subtitles Online")
+        }
+    }
+
+    private func link(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.tint)
+                .underline(hovering && enabled)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .onHover { hovering = $0 }
+        .padding(.trailing, 26)             // clear of the tile's arrows
+        .padding(.top, 4)
+    }
+}
+
+/// One quiet line in the ready view while Fix Subtitle Timing listens, and
 /// its outcome for a few seconds after ("Subtitles moved 2.4 s later").
 /// In the player the status line carries the same words.
 struct SubtitleSyncNote: View {

@@ -96,6 +96,10 @@ final class LiveBackend: Backend {
         try await get("/api/recent", query: [URLQueryItem(name: "limit", value: String(limit))], timeout: 10)
     }
 
+    func removeRecent(path: String) async throws -> OKResponse {
+        try await post("/api/recent/remove", body: RemoveRecentRequest(path: path), timeout: 10)
+    }
+
     func devices(_ query: DeviceQuery) async throws -> DevicesResponse {
         switch query {
         case .cached: return try await get("/api/devices", timeout: 30)
@@ -175,6 +179,33 @@ final class LiveBackend: Backend {
         var query = [URLQueryItem(name: "path", value: path), URLQueryItem(name: "subtitle", value: String(subtitle))]
         if let audio { query.append(URLQueryItem(name: "audio", value: String(audio))) }
         return try await get("/api/subsync", query: query, timeout: 10)
+    }
+
+    // Longer than the backend's own limit on a request to OpenSubtitles.
+    func onlineSubtitleAccount() async throws -> OnlineSubtitleAccount {
+        try await get("/api/subtitles/account", timeout: 10)
+    }
+
+    func onlineSubtitleSignIn(username: String, password: String) async throws -> OnlineSubtitleAccount {
+        try await post("/api/subtitles/login", body: ["username": username, "password": password], timeout: 40)
+    }
+
+    func onlineSubtitleSignOut() async throws -> OnlineSubtitleAccount {
+        try await post("/api/subtitles/logout", body: [String: String](), timeout: 20)
+    }
+
+    func onlineSubtitleSearch(path: String, languages: [String]) async throws -> OnlineSubtitleResults {
+        struct Body: Encodable { var path: String; var languages: [String] }
+        return try await post("/api/subtitles/search", body: Body(path: path, languages: languages), timeout: 60)
+    }
+
+    func onlineSubtitleDownload(path: String, _ s: OnlineSubtitle) async throws -> OnlineSubtitleAccount {
+        struct Body: Encodable {
+            var path: String; var fileId: Int; var language: String; var hearingImpaired: Bool; var forced: Bool
+        }
+        return try await post("/api/subtitles/download",
+                              body: Body(path: path, fileId: s.fileId, language: s.language,
+                                         hearingImpaired: s.hearingImpaired ?? false, forced: s.forced ?? false), timeout: 60)
     }
 
     func setTelemetry(level: String) async throws -> OKResponse {

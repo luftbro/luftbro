@@ -19,6 +19,8 @@ struct LibraryPanel: View {
         let now = nowPlayingPath
         let recents = model.libraryRecents
         let nowListed = now.map { p in recents.contains { $0.path == p } } ?? false
+        let rows = (nowListed ? [] : now.map { [ListRow(id: .now($0))] } ?? [])     // not in Recent yet: on top
+            + recents.map { ListRow(id: $0.path == now ? .now($0.path) : .recent($0.path), entry: $0) }
         // A plain scrolling stack, not a List: NSTableView keeps its scroll
         // anchored to existing rows, so a section inserted above them (Now
         // Playing appearing) would end up hidden under the title bar.
@@ -30,27 +32,33 @@ struct LibraryPanel: View {
                     .font(.title3.weight(.bold))
                     .padding(.top, 14)
                     .padding(.bottom, 6)
-                if let now, !nowListed { nowRow(now) }      // not in Recent yet: on top
-                if recents.isEmpty && now == nil {
+                if rows.isEmpty {
                     Text("Files you open or play show up here.")
                         .font(.callout)
                         .foregroundStyle(.washSecondary)
                 }
-                ForEach(recents) { item in
-                    if item.path == now {
-                        nowRow(item.path)
-                    } else {
-                        row(.recent(item.path)) {
-                            LibraryRow(path: item.path, name: item.name, nameInfo: item.nameInfo, kind: .recent, entry: item)
+                // Lazy: each row asks for its poster, and all fifty at once
+                // would hold up the backend. The row's id is the ForEach's,
+                // which scrollTo also finds for rows not made yet.
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(rows, id: \.id.id) { item in
+                        if let entry = item.entry, case .recent = item.id {
+                            row(item.id) {
+                                LibraryRow(path: entry.path, name: entry.name, nameInfo: entry.nameInfo, kind: .recent, entry: entry)
+                            }
+                        } else {
+                            nowRow(item.id.path)
                         }
                     }
                 }
+                if model.canToggleAllRecents { showAllRow }
                 if let next = model.librarySuggestion {
                     header("Suggested")
                     row(.next(next.path)) {
                         LibraryRow(path: next.path, name: next.name, nameInfo: next.nameInfo, kind: .upNext(next),
                                    entry: model.recents.first { $0.path == next.path })
                     }
+                    .id(RowID.next(next.path).id)
                 }
             }
             .padding(.horizontal, 20)
@@ -80,6 +88,20 @@ struct LibraryPanel: View {
         }
     }
 
+    private var showAllRow: some View {
+        Button {
+            model.keyFocus = .library
+            model.showsAllRecents.toggle()
+        } label: {
+            SidebarRow(selected: false) {
+                Text(model.showsAllRecents ? "Show Fewer" : "Show All (\(model.recents.count))")
+                    .font(.callout)
+                    .foregroundStyle(.washSecondary)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     private func header(_ title: String) -> some View {
         Text(title.uppercased())
             .font(.caption2.weight(.bold))
@@ -96,7 +118,6 @@ struct LibraryPanel: View {
     /// gesture would not fire).
     private func row(_ id: RowID, @ViewBuilder content: () -> some View) -> some View {
         SidebarRow(selected: selectedID == id.id) { content() }
-            .id(id.id)
             .onTapGesture {
                 model.keyFocus = .library
                 let now = Date()
@@ -116,6 +137,11 @@ struct LibraryPanel: View {
             .accessibilityAddTraits(selectedID == id.id ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { open(id) }
             .accessibilityAction(named: "Play") { start(id) }
+            .accessibilityActions {
+                if model.canRemoveFromRecents(id.path) {
+                    Button("Remove from Recent") { model.removeFromRecents(id.path) }
+                }
+            }
     }
 
     // MARK: - Data
@@ -193,12 +219,21 @@ struct LibraryPanel: View {
             Button("Open Without Playing") { open(id) }
             Divider()
             Button("Show in Finder") { reveal(path) }
+            if model.canRemoveFromRecents(path) {
+                Button("Remove from Recent") { model.removeFromRecents(path) }
+            }
         }
     }
 
     private func reveal(_ path: String) {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     }
+}
+
+/// A row of Recent; no entry for what plays before it is listed.
+private struct ListRow {
+    let id: RowID
+    var entry: HistoryEntry? = nil
 }
 
 /// Row identity for the selection highlight: the same file can appear as Up
@@ -275,7 +310,7 @@ private struct LibraryRow: View {
                     if isNowPlaying && model.phase == .playing {
                         Image(systemName: "play.fill")      // static: a looping effect redraws the list constantly
                             .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Brand.ink)
                             .padding(3)
                             .background(.tint, in: RoundedRectangle(cornerRadius: 3))
                             .padding(2)
@@ -286,9 +321,14 @@ private struct LibraryRow: View {
                     .font(.body.weight(.medium))
                     .lineLimit(1)
                 if let episode = display.episode {
-                    Text(episode)
-                        .font(.caption)
-                        .foregroundStyle(.washSecondary)
+                    // What tells the episodes of a show apart: the number
+                    // stands out, the title follows as far as it fits.
+                    (Text(episode).fontWeight(.semibold).foregroundStyle(.primary)
+                        + Text(display.episodeTitle.map { "  " + $0 } ?? "").foregroundStyle(Color.white.opacity(0.85)))
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.vertical, -0.5)       // the height of a caption line, like the status under it
                 }
                 status
             }
@@ -321,18 +361,13 @@ private struct LibraryRow: View {
         return preferred > 0 ? preferred : nil
     }
 
-    /// This film's own accent (from its poster frame), so each row's progress
-    /// has its colour; the window's until the poster is there.
-    private var filmTint: Color? { Ambience.look(for: poster)?.tint }
-
     @ViewBuilder private var status: some View {
         switch kind {
         case .nowPlaying:
             let duration = model.live?.session?.file?.durationS ?? model.live?.playback?.duration
             let pos = model.displayPosition ?? 0
             ProgressRow(fraction: duration.map { $0 > 0 ? pos / $0 : 0 },
-                        text: duration.map { "\(Fmt.clock(max(0, $0 - pos))) left" } ?? model.phase.title,
-                        color: filmTint)
+                        text: duration.map { "\(Fmt.clock(max(0, $0 - pos))) left" } ?? model.phase.title)
         case .upNext, .recent:
             if entry?.watched == true {
                 Label("Watched", systemImage: "checkmark.circle.fill")
@@ -340,7 +375,7 @@ private struct LibraryRow: View {
                     .font(.caption)
                     .foregroundStyle(.washSecondary)
             } else if let e = entry, let pos = e.resumePosition, let d = e.duration, d > 0 {
-                ProgressRow(fraction: pos / d, text: "\(Fmt.clock(max(0, d - pos))) left", color: filmTint)
+                ProgressRow(fraction: pos / d, text: "\(Fmt.clock(max(0, d - pos))) left")
             } else {
                 Text("Not started")
                     .font(.caption)
@@ -353,7 +388,6 @@ private struct LibraryRow: View {
 private struct ProgressRow: View {
     let fraction: Double?
     let text: String
-    var color: Color? = nil
 
     var body: some View {
         HStack(spacing: 6) {
@@ -361,7 +395,7 @@ private struct ProgressRow: View {
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.secondary.opacity(0.25))
-                        Capsule().fill(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.tint))
+                        Capsule().fill(.tint)
                             .frame(width: g.size.width * min(1, max(0, fraction)))
                     }
                 }

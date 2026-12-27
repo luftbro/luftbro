@@ -214,9 +214,15 @@ struct SettingsView: View {
     @AppStorage("autoOpenDiagnostics") private var autoOpenDiagnostics = false
     @AppStorage(Updater.autoCheckKey) private var checkForUpdates = true
     @AppStorage(AppModel.darkScreenKey) private var darkScreen = true
+    @AppStorage(AppModel.autoNextKey) private var autoNext = true
 
     var body: some View {
         Form {
+            Toggle("Play the next episode automatically", isOn: Binding(
+                get: { autoNext }, set: { autoNext = $0; AppModel.current?.autoNextChanged($0) }))
+            Text("Only the next episode of the same show, during the end credits. After three in a row without a sign of you, Luftbro asks first.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             Toggle("Darken the Mac's screen while playing on a TV", isOn: Binding(
                 get: { darkScreen }, set: { darkScreen = $0; AppModel.current?.darkScreenChanged($0, now: false) }))
             Text("A couple of seconds after a film starts on the TV, unless you're using the Mac. The playback keys still work in the dark; move the mouse to bring the screen back.")

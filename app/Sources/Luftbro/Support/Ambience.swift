@@ -4,27 +4,23 @@ import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 /// The picture's mood for the remote: a soft wash of the poster frame behind
-/// it and a tint taken from its colours. Made once per image on a tiny copy
+/// it. Made once per image on a tiny copy
 /// (a millisecond or two) and drawn as a plain image — no live blur, which
 /// would redraw the whole window every frame (see docs/DESIGN.md).
 @MainActor
 enum Ambience {
     struct Look {
         let backdrop: NSImage
-        /// The image's most vivid colour, made legible; nil for a grey picture
-        /// (the system accent stays).
-        let tint: Color?
     }
 
     private final class Box { let look: Look?; init(_ look: Look?) { self.look = look } }
     // Each cache is keyed by the picture itself, which the cache then keeps
     // alive: without limits every thumbnail ever looked at would stay in memory.
-    // Sized to what is on screen: a look per library poster and the hero, a
-    // scene per five minutes of the film, one glow and one score list per
-    // palette (the file on screen and a few recent ones).
-    private static let cache = limited(NSCache<NSImage, Box>(), 256)
+    // Sized to what is on screen: a look per file, a scene per five minutes of
+    // the film, one score list per palette (the file on screen and a few
+    // recent ones).
+    private static let cache = limited(NSCache<NSImage, Box>(), 32)
     private static let scenes = limited(NSCache<NSImage, NSImage>(), 32)
-    private static let glows = limited(NSCache<NSImage, NSImage>(), 8)
     private final class Scores { let values: [Double]; init(_ v: [Double]) { values = v } }
     private static let scores = limited(NSCache<NSImage, Scores>(), 8)
 
@@ -58,70 +54,6 @@ enum Ambience {
         let scene = NSImage(cgImage: soft, size: NSSize(width: input.extent.width, height: input.extent.height))
         scenes.setObject(scene, forKey: image)
         return scene
-    }
-
-    /// The film's palette (one colour per 10 s) as a soft glow: its three
-    /// strongest colours as large blurred pools of light, low in the window,
-    /// rather than stripes (a stretched palette reads as a blurry barcode).
-    static func glow(for palette: NSImage?) -> NSImage? {
-        guard let palette else { return nil }
-        if let hit = glows.object(forKey: palette) { return hit }
-        guard let cg = palette.cgImage(forProposedRect: nil, context: nil, hints: nil), cg.width > 0 else { return nil }
-        let w = cg.width
-        var px = [UInt8](repeating: 0, count: w * 4)
-        guard let row = CGContext(data: &px, width: w, height: 1, bitsPerComponent: 8, bytesPerRow: w * 4,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        row.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: 1))
-        // Hue bins, each colour counting by how vivid it is: the heaviest bins,
-        // averaged, are the film's main colours.
-        var bins = [(r: Double, g: Double, b: Double, weight: Double)](repeating: (0, 0, 0, 0), count: 12)
-        for i in 0..<w {
-            let r = Double(px[i * 4]) / 255, g = Double(px[i * 4 + 1]) / 255, b = Double(px[i * 4 + 2]) / 255
-            var hue: CGFloat = 0, sat: CGFloat = 0, bri: CGFloat = 0, a: CGFloat = 0
-            NSColor(srgbRed: r, green: g, blue: b, alpha: 1).getHue(&hue, saturation: &sat, brightness: &bri, alpha: &a)
-            let weight = Double(sat * sat * bri) + 0.01
-            let k = min(11, Int(hue * 12))
-            bins[k].r += r * weight; bins[k].g += g * weight; bins[k].b += b * weight; bins[k].weight += weight
-        }
-        let main = bins.filter { $0.weight > 0 }.sorted { $0.weight > $1.weight }.prefix(3)
-            .map { CGColor(srgbRed: $0.r / $0.weight, green: $0.g / $0.weight, blue: $0.b / $0.weight, alpha: 1) }
-        guard let first = main.first else { return nil }
-
-        let size = 48
-        guard let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ctx.setFillColor(first.copy(alpha: 0.35) ?? first)
-        ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
-        // Where the pools sit (x, y from the top, radius), as fractions: mostly
-        // under the remote, where the library is.
-        let spots: [(Double, Double, Double)] = [(0.15, 0.62, 0.55), (0.88, 0.78, 0.55), (0.45, 1.0, 0.6)]
-        for (colour, (x, y, r)) in zip(main, spots) {
-            let clear = colour.copy(alpha: 0) ?? colour
-            guard let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                            colors: [colour, clear] as CFArray, locations: [0, 1]) else { continue }
-            let centre = CGPoint(x: x * Double(size), y: (1 - y) * Double(size))
-            ctx.drawRadialGradient(gradient, startCenter: centre, startRadius: 0, endCenter: centre,
-                                   endRadius: r * Double(size), options: [])
-        }
-        guard let drawn = ctx.makeImage() else { return nil }
-        let input = CIImage(cgImage: drawn)
-        let blur = CIFilter.gaussianBlur()
-        blur.inputImage = input.clampedToExtent()
-        blur.radius = 6
-        // Films are mostly dark: lift it so the colours glow rather than murk.
-        let exposure = CIFilter.exposureAdjust()
-        exposure.inputImage = blur.outputImage
-        exposure.ev = 0.8
-        let color = CIFilter.colorControls()
-        color.inputImage = exposure.outputImage
-        color.saturation = 1.4
-        guard let out = color.outputImage?.cropped(to: input.extent),
-              let soft = context.createCGImage(out, from: input.extent) else { return nil }
-        let glow = NSImage(cgImage: soft, size: NSSize(width: size, height: size))
-        glows.setObject(glow, forKey: palette)
-        return glow
     }
 
     /// The middle 16:9 of a frame. Films are 2.39:1, 1.85:1 or 16:9; each
@@ -181,37 +113,9 @@ enum Ambience {
         color.saturation = 1.3
         guard let out = color.outputImage?.cropped(to: extent),
               let backdrop = context.createCGImage(out, from: extent) else { return nil }
-        return Look(backdrop: NSImage(cgImage: backdrop, size: NSSize(width: extent.width, height: extent.height)),
-                    tint: tint(small, extent))
+        return Look(backdrop: NSImage(cgImage: backdrop, size: NSSize(width: extent.width, height: extent.height)))
     }
 
-    /// Average hue of the pixels weighted by how vivid they are, at a
-    /// saturation and brightness that read well in both light and dark mode.
-    private static func tint(_ image: CIImage, _ extent: CGRect) -> Color? {
-        let w = Int(extent.width), h = Int(extent.height)
-        var px = [UInt8](repeating: 0, count: w * h * 4)
-        context.render(image, toBitmap: &px, rowBytes: w * 4, bounds: extent, format: .RGBA8,
-                       colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
-        var x = 0.0, y = 0.0, weight = 0.0, sat = 0.0
-        for i in stride(from: 0, to: px.count, by: 4) {
-            let c = NSColor(srgbRed: CGFloat(px[i]) / 255, green: CGFloat(px[i + 1]) / 255,
-                            blue: CGFloat(px[i + 2]) / 255, alpha: 1)
-            var hue: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            c.getHue(&hue, saturation: &s, brightness: &b, alpha: &a)
-            let wgt = Double(s * s * b)
-            x += cos(Double(hue) * 2 * .pi) * wgt
-            y += sin(Double(hue) * 2 * .pi) * wgt
-            weight += wgt
-            sat += Double(s) * Double(b)
-        }
-        let n = Double(w * h)
-        guard weight > 0, sat / n > 0.03 else { return nil }   // graded films are muted, not grey
-        var hue = atan2(y, x) / (2 * .pi)
-        if hue < 0 { hue += 1 }
-        let s = min(0.72, max(0.5, sat / n * 2.2))
-        // Bright enough to glow on the dark wash.
-        return Color(nsColor: NSColor(hue: hue, saturation: s, brightness: 0.78, alpha: 1))
-    }
 }
 
 extension AppModel {
@@ -277,7 +181,7 @@ extension AppModel {
         return backdropSceneAt.flatMap { thumbs.image(at: $0) } ?? launch?.frame
     }
 
-    /// The palette behind the library: this file's, or last run's while it loads.
+    /// The film's palette, for the wash without a frame: this file's, or last run's while it loads.
     var washPalette: NSImage? { thumbs.palette ?? launch?.palette }
 
     /// The file on screen: playing, else loaded.
@@ -306,14 +210,12 @@ extension AppModel {
 
     var backdropScene: NSImage? { Ambience.scene(for: backdropFrame) }
 
-    /// The remote's mood: the wash from the backdrop's frame, the tint from
-    /// the poster's (it stays put while the scene drifts).
+    /// The remote's mood: the wash from the backdrop's frame.
     var ambience: Ambience.Look? {
         // Nothing on screen: Luftbro's own dark room (Brand).
         guard showsPlayer || probe != nil || launch != nil else { return Brand.look }
         let poster = heroPoster ?? launch?.poster
-        guard let wash = Ambience.look(for: backdropFrame ?? poster ?? washPalette) else { return nil }
-        return Ambience.Look(backdrop: wash.backdrop, tint: Ambience.look(for: poster)?.tint ?? wash.tint)
+        return Ambience.look(for: backdropFrame ?? poster ?? washPalette)
     }
 }
 
@@ -369,11 +271,11 @@ struct AmbientBackdrop: View {
     var body: some View {
         ZStack {
             FadingImage(image: image, gravity: .resizeAspectFill)
-                .opacity(0.9)
+                .opacity(0.75)
             // Keeps text on it readable; stronger towards the bottom.
             Rectangle().fill(.background)
-                .mask(LinearGradient(stops: [.init(color: .black.opacity(0.2), location: 0),
-                                             .init(color: .black.opacity(0.55), location: 0.45),
+                .mask(LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0),
+                                             .init(color: .black.opacity(0.65), location: 0.45),
                                              .init(color: .black.opacity(0.85), location: 0.75)],
                                      startPoint: .top, endPoint: .bottom))
             GeometryReader { geo in
@@ -383,7 +285,7 @@ struct AmbientBackdrop: View {
                                                  .init(color: .black, location: 0.45),
                                                  .init(color: .clear, location: 1)],
                                          startPoint: .top, endPoint: .bottom))
-                    .opacity(0.35)
+                    .opacity(0.2)
             }
         }
         // Fades to nothing at the bottom, so whatever the window draws below
@@ -392,29 +294,6 @@ struct AmbientBackdrop: View {
         .mask(LinearGradient(stops: [.init(color: .black, location: 0.6),
                                      .init(color: .clear, location: 1)],
                              startPoint: .top, endPoint: .bottom))
-        .clipped()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
-/// Under the whole window: where the remote's backdrop fades out, the library
-/// sits on the film's palette as a soft glow (the colours of the whole film,
-/// start to end), so it doesn't turn plain grey. Before the palette exists,
-/// the remote's wash, fainter.
-struct LibraryWash: View {
-    let palette: NSImage?
-    let fallback: NSImage?
-
-    var body: some View {
-        let glow = Ambience.glow(for: palette)
-        let source = glow ?? fallback
-        ZStack {
-            FadingImage(image: source, gravity: .resize)
-                .opacity(glow != nil ? 0.7 : 0.55)
-            // Keeps the rows readable on it.
-            Rectangle().fill(.background).opacity(source == nil ? 0 : 0.35)
-        }
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)

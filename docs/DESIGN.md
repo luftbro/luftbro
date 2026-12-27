@@ -17,8 +17,9 @@ It talks to the Python backend only through the contract in `docs/API.md`.
 2. A first-party feel. Standard controls (Form/Picker/Toggle/Table/Menu,
    sheets, popovers), SF Symbols, system colors and materials, unified
    toolbar, menus with keyboard shortcuts.
-   Dark only: the film's colours (backdrop, timeline, accent) glow on
-   dark, and one look gets all the polish.
+   Dark only: the film's backdrop needs it, and one look gets all the polish.
+   The film colours the picture parts (backdrop, timeline); controls keep one
+   accent (`Brand`), with dark text on it.
 3. Consequences in plain words: "Video is copied, not
    re-encoded — original quality, almost no CPU" instead of "mode: copy".
 4. "Why did it fail?" is answered with a ranked list of causes and evidence
@@ -46,7 +47,7 @@ reads the file it stops on). While something plays they only browse
 (`libraryBrowsesOnly`): a highlight moves, the remote keeps showing the
 player (loading each file would swap it for another file's ready screen and
 timeline, and Stop would then stop something not on screen), Return plays the
-highlighted row, Space still pauses what plays, Esc and the end of playback
+highlighted row, Space pauses what plays (also with another file's ready screen up: it never replaces the film), Esc and the end of playback
 put the highlight back. Return plays the selection, resumed. TV volume is
 ⌘↑ / ⌘↓ (as in Music; one step per 0.15 s while held), listed in the
 Playback menu with the library moves. Return only acts when there is a file to
@@ -95,22 +96,31 @@ release (the model holds the target until the TV gets there). Times and the
 phase in plain words (only when not simply playing) under it. Transport: big
 round −10 / play-pause (filled) / +30, small stop. Audio and subtitle tiles
 re-POST `/api/play` at the current position. The subtitle menu opens with
-its Delay submenu, above the tracks, so a long track list can't push it out
-of sight; the menu reads a snapshot (`SubtitleMenuState`), not the model,
+Fix Subtitle Timing and the Delay submenu, above the tracks, so a long track
+list can't push them out of sight; the menu reads a snapshot (`SubtitleMenuState`), not the model,
 so the once-a-second state updates don't rebuild it and close the submenu.
-The Delay submenu starts with Sync Automatically (`AppModel+Subtitles`, backend
-`subsync.py`, `/api/subsync`): for a text track (or picture subtitles read
+Find Subtitles Online (`SubtitleSearch`, `SubtitleSearchSheet`, backend `opensubs.py`)
+is a sheet with a fixed height: sign-in, then results. A search only runs when
+the user opens the sheet or changes its language. The credit to
+OpenSubtitles.com is a condition of their API. The password is in the keychain
+(`Keychain`), read without system dialogs: an ad-hoc signed app is a new app to
+the keychain after each update, and then the sign-in form shows instead. On a
+film without subtitles the tile says "Find online" where "Fix timing" goes.
+Fix Subtitle Timing (also "Fix timing" on the tile itself, `SubtitleTileButton`;
+`AppModel+Subtitles`, backend `subsync.py`,
+`/api/subsync`; also in the Playback menu, by Subtitles Earlier / Later): for a text track (or picture subtitles read
 as text) the backend listens to three five-minute stretches of the audio
 and finds the delay that puts the speech inside the subtitles, and for
 subtitles that drift a stretch as well (`subtitle_scale`: cue times × it,
 then the delay; usually a frame-rate ratio such as 25/23.976); the app
 polls, then sets both through the usual restart. While it runs the item
-reads "Syncing…" (disabled) and one line says so in place: the player's
+reads "Fixing Subtitle Timing…" (disabled) and one line says so in place: the player's
 status line (the hint slot ⌘↑ / ⌘↓ use), or the note under the ready
 screen's tiles; the outcome takes the same line for a few seconds
 ("Subtitles moved 2.4 s later", "Subtitles stretched 4.3 % to fit (made
 for 25 fps)", "The subtitles drift in a way no stretch fits…", "Couldn’t
-tell…"). Nothing else moves, and nothing is applied when the backend isn't
+tell…"); the player's line leaves out the delay and the reason, which don't
+fit between the times. Nothing else moves, and nothing is applied when the backend isn't
 sure. A stretch shows in the Delay submenu as a disabled line ("Stretched
 4.3 % to fit (made for 25 fps)") with **Use the File’s Timing** under it,
 which drops the stretch and the delay; the delay picker and H / J move the
@@ -135,12 +145,18 @@ runs it whenever it shows, else skips +30 s. In the This Mac window the same
 button sits at the bottom right above the control bar, as on the streaming services, and
 takes clicks while the bar is hidden; subtitles move up past it. **Touch
 Bar** (`Support/TouchBar`, AppKit, set on `NSApp` so a text field's own bar
-wins): one full-width custom item, a gradient from the film's tint to black
+wins): one full-width custom item, a gradient from the accent (a deep shade: titles there are white) to black
 (an OLED strip, kept dim), with title, −10 / play-pause / +30, Skip Intro /
 Next Episode and the time. It follows the model (Observation) only while
 `NSTouchBar.isVisible`, so on a Mac without a Touch Bar it costs nothing. **Up
-Next** (last 2½ min of an episode, or from the credits) is an inline row: Play (same TV, tracks matched by language/title)
-or Not Now; never autoplays. The next episode — from Play or loaded at the
+Next** (last 2½ min of an episode, or from the credits) is one line in the same footer slot, so nothing moves: Play (same TV, tracks matched by language/title)
+or Not Now. It starts by itself (`AppModel+AutoNext`, off switch in Settings and the
+Playback menu): 10 s after the credits are met when their start is known, else 2 s
+before the end; the countdown follows the film's position, so a pause holds it, and
+Space pauses then instead of skipping ahead. Cancel drops it for that file. After
+three in a row without input on the Mac or a pause, the row says "Still watching?"
+and waits. The sleep timer carries over between the episodes. An episode left in
+its credits is saved as watched (`previous_watched`). The next episode — from Play or loaded at the
 end — gets the audio/subtitle languages and stereo the session actually
 played (a forced subtitle track only stands in for a forced one), unless it
 was left part-way with tracks of its own. A file with neither history nor series
@@ -167,13 +183,20 @@ the choice arrives, the frame at the resume point (else 10 % in) shows; the
 better picture then replaces it with one soft crossfade (`PosterTile` draws
 through `FadingImage`), and the tile never changes size.
 
-**Library** (`LibraryPanel`, titled *Recent*): one list (≤ 10 from
-`GET /api/recent`: played and merely opened files). Rows: poster (the file's
+**Library** (`LibraryPanel`, titled *Recent*): one list (from
+`GET /api/recent`: played and merely opened files; 10 rows, up to 50 after a
+quiet "Show All (N)" row under them, collapsed at launch; what plays keeps its
+row past the tenth). Rows: poster (the file's
 chosen picture, else a frame from a watched part; only if thumbnails already
-exist — `thumbs?make=0`), show + "S1 · E2" or cleaned
+exist — `thumbs?make=0`; the stack is lazy, so only rows near the screen ask), show + "S1 · E2" and the episode's title, or cleaned
 title, "Watched" / progress + time left / "Not started". Click loads the file
 into the ready view; **double-click plays it** at its resume point on the TV
-picked in the toolbar; context menu: Resume/Play, Start Over, Show in Finder.
+picked in the toolbar; context menu: Resume/Play, Start Over, Show in Finder, Remove from Recent (also
+⌫ on the selected row), which deletes the history entry and its resume point,
+never the video. Not offered for what plays. A removed file that is loaded
+stays loaded without the resume offer, and ↑ / ↓ go on from where its row was;
+while something plays the highlight moves to the next row. A removed file is
+not suggested again until the next launch or until it is opened.
 
 While another file plays, the ready remote shows a "Now playing ›" pill back
 to it. Reachability is re-probed when Luftbro comes to the front and every
@@ -297,9 +320,8 @@ Report, close.
 - **Ambience**: the remote sits on a soft wash of its poster frame (else the
   film's palette), from under the toolbar (macOS 15+: the window's
   background, toolbar background hidden) fading into the window where the
-  library starts. Its most vivid colour, made legible, is the tint: TV-buffered
-  line, progress bars, the Now Playing row, Resume. Grey pictures keep the
-  system accent. The wash is blurred once on a 48 px copy (`Ambience`), then
+  library starts, which is on the plain window. It is veiled enough for the
+  title's secondary text to stay readable on a bright scene. The wash is blurred once on a 48 px copy (`Ambience`), then
   drawn as a plain image — no live blur (see Engineering notes). Pictures are
   cut to 16:9 first (films are 2.39:1 to 16:9, and each filled at its own
   scale would zoom the background in and out between titles) and change with a
@@ -311,9 +333,16 @@ Report, close.
   spoilers), chosen once per file, so the colours stay put while it plays. The whole backdrop fades to transparent at its bottom, so
   it meets the library without a seam whatever the window colour is (on
   macOS 26 it differs from `windowBackgroundColor` and is translucent).
-  Behind the library sits a glow of the film's three strongest colours
-  (`LibraryWash`, from the palette), so the window keeps the film's colours
-  all the way down.
+- **Accent**: one teal for every film (`Brand.tint`): Play / Resume, progress,
+  the selected row, switches. No status uses it (green, orange and red say how
+  playback is doing), and text on it is dark (`Brand.ink`,
+  `AccentButtonStyle`): white would be below 2:1. No glows or shadows of light
+  under buttons; size says what is primary.
+- **Timeline**: 32 pt, the palette at 60 % saturation, the played part dimmed
+  by 65 %, so position reads before colour.
+- **Device icons** (`DeviceIcon`): AirPlay's symbol, the Cast mark, or a Mac;
+  the protocol's name is only in tooltips and for VoiceOver. A TV with both is
+  listed twice, Cast first, the AirPlay row with "no subtitles".
 - Launch: the window opens in last run's colours (`SavedLook`: the frame,
   poster and palette saved on quit, with the remote's size) and shows only
   them until the backend runs and the restored file has its poster frame
@@ -416,7 +445,8 @@ buttons (−10 / +30) use the same path. The Playback menu lists all skips.
   `LUFTBRO_MOCK_SPEED=N` runs the simulation faster,
   `LUFTBRO_MOCK_AUTOPLAY=1` starts playing the sample file at launch,
   `LUFTBRO_MOCK_FAIL=N` makes the session fail N sim-seconds in (with a
-  `session.error` message) to exercise the failure UI.
+  `session.error` message) to exercise the failure UI, and
+  `LUFTBRO_MOCK_RECENTS=N` fills the history up to N files.
 - Thumbnails (`Store/Thumbnails`): one `Thumbnails` object follows the
   file on screen (the playing file in the player, else the loaded one),
   polls `/api/thumbs` until `done`, and loads JPEGs on demand into a ≤ 240

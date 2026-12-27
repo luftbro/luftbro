@@ -19,6 +19,8 @@ protocol Backend: AnyObject {
     /// A probe that doesn't list the file in Recents (`remember=0`).
     func peek(path: String) async throws -> ProbeResult
     func recent(limit: Int) async throws -> RecentResponse
+    /// Deletes the file's history entry (its resume point too), never the file.
+    func removeRecent(path: String) async throws -> OKResponse
     func devices(_ query: DeviceQuery) async throws -> DevicesResponse
     func pair(deviceID: String) async throws -> OKResponse
     func submitPin(_ pin: String) async throws -> OKResponse
@@ -30,6 +32,12 @@ protocol Backend: AnyObject {
     /// Starts/reports the measurement of the delay that fits a subtitle track
     /// to the speech in an audio track (1-based ids; poll while "working").
     func subtitleSync(path: String, subtitle: Int, audio: Int?) async throws -> SubtitleSyncStatus
+    /// OpenSubtitles.com (opensubs.py): only ever on the user's click.
+    func onlineSubtitleAccount() async throws -> OnlineSubtitleAccount
+    func onlineSubtitleSignIn(username: String, password: String) async throws -> OnlineSubtitleAccount
+    func onlineSubtitleSignOut() async throws -> OnlineSubtitleAccount
+    func onlineSubtitleSearch(path: String, languages: [String]) async throws -> OnlineSubtitleResults
+    func onlineSubtitleDownload(path: String, _ s: OnlineSubtitle) async throws -> OnlineSubtitleAccount
     /// Preview thumbnails for a file. `make` starts making them if needed;
     /// false only reports what exists (for posters in lists).
     func thumbs(path: String, make: Bool) async throws -> ThumbsInfo

@@ -10,7 +10,7 @@
 # The app is ad-hoc signed (no Developer ID), so Gatekeeper asks once.
 set -euo pipefail
 
-VERSION="${VERSION:-1.2}"
+VERSION="${VERSION:-1.3}"
 PY_VERSION=3.14.11
 PY_RELEASE=20261215
 PY_SHA256=1484d8e95022ead98930a7adb668a33f318c23e99ac148b416d8b9c31f37fcd9

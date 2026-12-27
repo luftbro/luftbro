@@ -9,7 +9,7 @@ import subprocess
 import threading
 from pathlib import Path
 
-from . import names, ocrsubs
+from . import names, ocrsubs, opensubs
 from .config import cache_dir
 
 # Codecs Apple TV plays natively from HLS fMP4, so they can be copied as-is.
@@ -143,6 +143,36 @@ class MediaInfo:
         if not self.audio:
             raise MediaError("no audio stream found")
         self.subs += find_sidecar_subs(path)
+        self.add_downloads()
+
+    def add_downloads(self):
+        """Subtitles saved by opensubs.py, always after every other track and
+        oldest first: track ids are positions, and saved ones must not come to
+        mean another track because a file arrived."""
+        # The same Track for the same file: a running session holds on to its own.
+        have = {t.file: t for t in self.subs if t.file and opensubs.is_download(t.file)}
+        files = set(have)
+        for d in (self.path.parent, opensubs.fallback_dir(self)):
+            stem = names.without_partial(self.path).stem
+            files.update(f for f in _listdir(d) if opensubs.is_download(f) and f.name.startswith(stem + "."))
+        subs = [t for t in self.subs if t.file not in files]
+        try:
+            known = [t.file.read_bytes() for t in subs if t.file]
+            files = sorted(files, key=lambda f: (f.stat().st_mtime_ns, f.name))
+        except OSError:
+            return              # a file or its disk went away: the list stays as it is
+        for f in files:
+            lang, title, forced = parse_sub_name(f.stem[len(stem):] if f.name.startswith(stem) else f.stem)
+            content = f.read_bytes()
+            if content in known:
+                continue
+            known.append(content)
+            if f in have:
+                subs.append(have[f])
+                continue
+            title = re.sub(opensubs.MARK, "OpenSubtitles", title, flags=re.I)
+            subs.append(Track("sub", 0, "subrip", lang=lang, title=title, forced=forced, file=f))
+        self.subs = subs
 
     @property
     def path(self):

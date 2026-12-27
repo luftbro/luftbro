@@ -2,11 +2,10 @@ import SwiftUI
 
 /// The remote while a stream runs: what is on (poster, title, format badges,
 /// status), the filmstrip timeline, big transport buttons, audio/subtitle
-/// tiles and — near the end of an episode — Up Next. The TV pill at the top
+/// tiles, and a footer: the sleep timer, or Skip Intro and Up Next. The TV pill at the top
 /// carries the health dot; the only hint of trouble besides it is the inline
 /// headline when things actually fail.
 struct PlayingRemote: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -66,6 +65,8 @@ struct PlayingRemote: View {
                     Button("Close Player") { model.playerVisible = false }
                 } else if case .intro = model.activeMarker {
                     SkipIntroButton()           // the sleep timer's slot: nothing moves
+                } else if model.showUpNextCard, let next = model.upNext {
+                    UpNextRow(next: next)       // the same slot, until Play or Not Now
                 } else {
                     // Playing on a TV: each centred under the tile above it.
                     HStack(spacing: 8) {
@@ -75,13 +76,7 @@ struct PlayingRemote: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: RemoteLayout.footerHeight)
-
-            if model.showUpNextCard, let next = model.upNext {
-                UpNextRow(next: next)
-                    .transition(.slideUp(reduceMotion))
-            }
         }
-        .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.35), value: model.showUpNextCard)
     }
 }
 
@@ -154,7 +149,7 @@ private struct FailureCard: View {
                 .help(model.failureReason)
             HStack {
                 Button("Try Again") { model.retryPlayback() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(AccentButtonStyle())
                     .disabled(model.startingPlayback)
                 Button("Show Diagnostics") { model.showDiagnostics(.overview) }
                 Spacer()
@@ -338,7 +333,8 @@ private struct TrackTiles: View {
                 if let probe { PlayerAudioMenu(probe: probe) }
             }
             .help(model.currentAudioTitle + " — click to change; playback restarts at the current position")
-            .keyFocus(.audio, radius: 12) { if let probe, !disabled { PlayerAudioMenu(probe: probe) } }
+            // `menu:` spelled out: an `if` alone would match the plain-action version.
+            .keyFocus(.audio, radius: 12, menu: { if let probe, !disabled { PlayerAudioMenu(probe: probe) } })
             let subtitleState = probe.map { model.subtitleMenuState($0, inPlayer: true) }
             MenuTile(caption: "SUBTITLES", value: subtitleValue, menuKey: subtitleState) {
                 if let probe, let subtitleState {
@@ -348,11 +344,12 @@ private struct TrackTiles: View {
             .equatable()
             .help((model.sessionSubtitleID == 0 ? "Off" : model.currentSubtitleTitle)
                   + " — click to change; playback restarts at the current position")
-            .keyFocus(.subtitles, radius: 12) {
+            .keyFocus(.subtitles, radius: 12, menu: {
                 if let probe, !disabled {
                     SubtitleMenuContent(probe: probe, inPlayer: true, state: model.subtitleMenuState(probe, inPlayer: true))
                 }
-            }
+            })
+            .overlay(alignment: .topTrailing) { SubtitleTileButton(probe: probe) }
         }
         .disabled(disabled)
     }
@@ -402,7 +399,7 @@ private struct SkipIntroButton: View {
             Button { model.runMarker() } label: {
                 Label("Skip Intro", systemImage: "forward.end.fill")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(AccentButtonStyle())
             .help("Skip the intro (⏭)")
             // Faded, not removed, so the button doesn't move when it goes.
             hint.opacity(model.markerTakesSpace ? 1 : 0)
@@ -417,46 +414,53 @@ private struct SkipIntroButton: View {
 
 // MARK: - Up next
 
-/// Offered during the last minutes of an episode. Never starts by itself.
+/// Offered during the last minutes of an episode, in the footer slot, with the
+/// countdown when it starts by itself.
 private struct UpNextRow: View {
     @Environment(AppModel.self) private var model
     let next: NextEpisode
-    @State private var poster: NSImage?
 
     var body: some View {
         let name = Fmt.name(next.displayName, next.nameInfo)
-        HStack(spacing: 12) {
-            PosterTile(image: poster, fileName: next.displayName, nameInfo: next.nameInfo, radius: 6)
-            // Show and episode on their own lines: on one line beside the
-            // buttons the narrow window would cut it to the show's name and "S…".
-            VStack(alignment: .leading, spacing: 1) {
-                // During the credits Space plays it, while the card is new.
-                Text(model.markerTakesSpace && model.activeMarker == .credits ? "UP NEXT · SPACE PLAYS" : "UP NEXT")
-                    .font(.caption2.weight(.bold)).foregroundStyle(.washSecondary)
-                Text(name.headline)
-                    .font(.callout.weight(.semibold))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let episode = name.episode {
-                    Text(episode).font(.caption).foregroundStyle(.washSecondary).lineLimit(1)
-                }
+        // One line, as tall as the sleep timer it stands in for. The show is
+        // the one playing, so the episode says enough.
+        let episode = [name.episode, name.episodeTitle].compactMap { $0 }.joined(separator: " · ")
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Text(model.asksStillWatching ? "Still watching?" : "Up next").foregroundStyle(.washSecondary)
+                Text(episode.isEmpty ? name.headline : episode)
+                    .fontWeight(.semibold)
+                    .truncationMode(.tail)
             }
+            .lineLimit(1)
             .help(name.title)
+            .accessibilityElement(children: .combine)
             Spacer(minLength: 4)
-            Button("Not Now") { model.upNextDismissedFor = model.live?.session?.id }
+            if model.autoNextAt != nil || model.goingToNext {
+                Text(model.goingToNext ? "Starting…" : model.autoNextSeconds.map { "in \($0) s" } ?? "at the end")
+                    .monospacedDigit()
+                    .foregroundStyle(.washSecondary)
+                    .fixedSize()
+            } else {
+                // During the credits Space plays it, while the offer is new.
+                // Faded, not removed, so nothing moves when it goes.
+                Text("Space plays")
+                    .foregroundStyle(.washSecondary)
+                    .fixedSize()
+                    .opacity(model.markerTakesSpace && model.activeMarker == .credits ? 1 : 0)
+            }
+            Button(model.autoNextAt != nil ? "Cancel" : "Not Now") { model.dismissUpNext() }
                 .buttonStyle(.borderless)
+                .fixedSize()
+                .disabled(model.goingToNext)
             Button { model.playNext() } label: { Label("Play", systemImage: "play.fill") }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AccentButtonStyle())
+                .fixedSize()
                 .help(model.activeMarker == .credits ? "Play the next episode (⏭)" : "Play the next episode")
-                .disabled(model.startingPlayback)
+                .disabled(model.startingPlayback || model.goingToNext)
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.accentColor.opacity(0.12)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.accentColor.opacity(0.35)))
-        .task(id: next.path) {
-            let entry = model.recents.first { $0.path == next.path }
-            poster = await Thumbnails.poster(path: next.path, at: entry?.resumePosition, backend: model.backend)
-        }
+        .font(.callout)
+        .animation(.easeOut(duration: 0.3), value: model.markerTakesSpace)
     }
 }
 

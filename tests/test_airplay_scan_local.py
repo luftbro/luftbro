@@ -43,6 +43,37 @@ class DeviceKindTest(unittest.TestCase):
         self.assertEqual(kinds["AA:BB:CC:DD:EE:FF"], "airplay")
         self.assertEqual(kinds["LOCAL:this-mac"], "local")
 
+    def test_a_tv_with_both_is_listed_twice_cast_first(self):
+        from luftbro.cast import CastDevice
+        devices = airplay.Devices()
+        devices.reach.known.clear()
+        tv = CastDevice("55302cd2267b4ccd9d23fa9cdbd95016", "Bedroom", "192.168.1.31")
+        devices.devices[tv.identifier] = tv
+        devices.reach.known["AA:01"] = {"name": "Living Room", "address": "192.168.1.20"}
+        devices.reach.known["AA:02"] = {"name": "Bedroom", "address": "192.168.1.31"}
+        # The AirPlay entry answers faster than anything else, and still follows.
+        devices.reach.rtt = {"AA:01": 5.0, "AA:02": 1.0, tv.identifier: 9.0}
+        entries = devices.list_json()
+        self.assertEqual([e["id"] for e in entries], ["AA:01", tv.identifier, "AA:02"])
+        self.assertEqual([e["cast_id"] for e in entries], [None, None, tv.identifier])
+
+    def test_a_scan_keeps_both(self):
+        from luftbro.cast import CastDevice
+        devices = airplay.Devices()
+        tv = CastDevice("55302cd2267b4ccd9d23fa9cdbd95016", "Bedroom", "192.168.1.31")
+        conf = mock.Mock(identifier="AA:02", address="192.168.1.31", spec=["identifier", "address", "name"])
+        with mock.patch.object(airplay, "local_only", return_value=False), \
+                mock.patch.object(airplay.pyatv, "scan", mock.AsyncMock(return_value=[conf])), \
+                mock.patch.object(airplay, "plays_video", return_value=True), \
+                mock.patch.object(airplay, "airplay_port", return_value=7000), \
+                mock.patch.object(airplay, "device_model", return_value="TV"), \
+                mock.patch.object(devices, "_pairing_flags", return_value={}), \
+                mock.patch.object(devices, "_storage", mock.AsyncMock()), \
+                mock.patch.object(devices, "probe", mock.AsyncMock()), \
+                mock.patch.object(devices, "_discover_cast", mock.AsyncMock(return_value=[tv])):
+            found = asyncio.run(devices.scan())
+        self.assertLessEqual({"AA:02", tv.identifier}, {c.identifier for c in found})
+
 
 class PlaysVideoTest(unittest.TestCase):
     def receiver(self, features):

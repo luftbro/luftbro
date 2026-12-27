@@ -82,7 +82,7 @@ final class AppModel {
     /// Text recognition of the selected picture subtitle track (Setup).
     var ocrStatus: OCRStatus?
     @ObservationIgnored var ocrTask: Task<Void, Never>?
-    /// Sync Automatically: the measurement under way, and its one-line outcome
+    /// Fix Subtitle Timing: the measurement under way, and its one-line outcome
     /// while it is shown (see AppModel+Subtitles).
     var subtitleSyncWorking = false
     var subtitleSyncNote: StatusHint?
@@ -90,6 +90,17 @@ final class AppModel {
     @ObservationIgnored var subtitleSyncToken = 0
     var stereo = false
     var recents: [HistoryEntry] = []
+    /// Show All under Recent (AppModel+Recents.swift); each launch starts with the short list.
+    var showsAllRecents = false
+    /// Being removed: hidden from the list until the backend has done it.
+    @ObservationIgnored var removingRecents: Set<String> = []
+    /// Removed since launch and not opened again: never suggested.
+    var removedRecents: Set<String> = []
+    @ObservationIgnored var recentsRemovals = 0
+    /// Where the loaded file's row was before it was removed: ↑ / ↓ go on from there.
+    @ObservationIgnored var libraryGap: (path: String, row: Int)?
+    /// The file ↑ / ↓ moved to, being read.
+    @ObservationIgnored var libraryOpenTask: Task<Void, Never>?
     /// Set when the selected file can be resumed (from probe `resume` or Recents).
     var resumeEntry: HistoryEntry?
     var devices: [Device] = []
@@ -160,7 +171,7 @@ final class AppModel {
             remoteTop = UserDefaults.standard.double(forKey: "lastRemoteTop")
         }
         AppModel.current = self
-        UserDefaults.standard.register(defaults: [Self.darkScreenKey: true])
+        UserDefaults.standard.register(defaults: [Self.darkScreenKey: true, Self.autoNextKey: true])
         // Back from the dark: the remote catches up at once.
         ScreenDimmer.shared.onRestore = { [weak self] in self?.pollNap?.cancel() }
     }
@@ -215,6 +226,7 @@ final class AppModel {
             return
         }
         startPolling()
+        Task { await checkSubtitleSearch() }
         // The first device list means a network scan (~4 s): run it alongside,
         // so the playlist and the last file show right away.
         let devicesLoaded = Task { await loadDevices(refresh: false) }
@@ -299,7 +311,8 @@ final class AppModel {
         if phase == .paused { return front ? .seconds(1) : .seconds(5) }
         // A darkened screen shows nothing: fewer polls, fewer redraws. A key
         // pressed in the dark polls at once anyway (control()).
-        if phase.isActive { return ScreenDimmer.shared.isDark ? .seconds(5) : .seconds(1) }
+        // The next episode about to start needs the exact position.
+        if phase.isActive { return ScreenDimmer.shared.isDark && autoNextSeconds == nil ? .seconds(5) : .seconds(1) }
         return front ? .seconds(5) : .seconds(15)
     }
 
@@ -419,12 +432,22 @@ final class AppModel {
         if let pending = pendingDeviceID, r.session?.device?.id == pending || !ph.isActive {
             pendingDeviceID = nil
         }
+        if goingToNext, ph.isActive, r.session?.file?.path == nextPath { nextUntil = .distantPast }
         if ph != lastPhase {
             if ph == .failed, let path = r.session?.file?.path {
                 lastFailure = LastFailure(path: path, position: r.playback?.position ?? r.session?.startPosition,
                                           message: failureReason)
             }
-            if lastPhase.isActive && (ph == .stopped || ph == .finished) && !switchingTracks {
+            if lastPhase.isActive && (ph == .stopped || ph == .finished) && !switchingTracks && !goingToNext {
+                let file = r.session?.file
+                if ph == .finished, let next = upNext,
+                   continuesAfterEnd(position: r.playback?.position, duration: file?.durationS ?? r.playback?.duration) {
+                    // Straight on to the next episode: the player and the sleep timer stay.
+                    goToNext(next)
+                    lastPhase = ph
+                    return
+                }
+                upNextDismissedFor = nil
                 playerVisible = false            // back to Setup, same file still selected
                 // Browsing ended with what played (not when Return is starting
                 // the highlighted file: the old one stops on the way).
@@ -685,7 +708,14 @@ final class AppModel {
 
     func loadRecents() async {
         do {
-            let fresh = try await backend.recent(limit: 20).items ?? []
+            var fresh: [HistoryEntry]
+            var removals: Int
+            repeat {
+                removals = recentsRemovals
+                fresh = try await backend.recent(limit: Self.recentsKept).items ?? []
+            } while removals != recentsRemovals     // read before a removal: may still list that file
+            fresh.removeAll { removingRecents.contains($0.path) }
+            if !removedRecents.isEmpty { removedRecents.subtract(fresh.map(\.path)) }
             // Rows keep the order they had while the app runs (what was played
             // moves up at the next launch); files new to the list go on top.
             let known = recents.map(\.path)
@@ -933,7 +963,8 @@ final class AppModel {
     /// One Play at a time (`startingPlayback`, cleared when the backend has
     /// answered, also on failure): a double-click, Return and a Play Now
     /// arriving together would otherwise send /api/play twice.
-    func play(startPosition: Double? = nil) {
+    /// - previousWatched: what this replaces was seen to its credits.
+    func play(startPosition: Double? = nil, previousWatched: Bool = false) {
         guard !startingPlayback, let probe, let device = selectedDevice else { return }
         lastFailure = nil
         if device.needsPairing {
@@ -948,20 +979,24 @@ final class AppModel {
         let req = PlayRequest(path: probe.path, audio: audioID, subtitle: subtitleID, deviceId: device.id,
                               stereo: stereo, startPosition: startPosition,
                               subtitleDelay: subtitleID != 0 && subtitleDelay != 0 ? subtitleDelay : nil,
-                              subtitleScale: subtitleID != 0 && subtitleScale != 1 ? subtitleScale : nil)
+                              subtitleScale: subtitleID != 0 && subtitleScale != 1 ? subtitleScale : nil,
+                              previousWatched: previousWatched ? true : nil)
         Task {
             defer { startingPlayback = false }
             do {
                 let r = try await backend.play(req)
                 if r.ok == false {
                     alert = AlertInfo(title: "Couldn’t Start Playback", message: r.error ?? "Unknown error")
+                    gaveUpOnNext()
                 } else {
                     playerVisible = true
                     upNextAfter = nil
                     await pollOnce()
+                    if previousWatched { await loadRecents() }
                 }
             } catch {
                 alert = AlertInfo(title: "Couldn’t Start Playback", message: error.localizedDescription)
+                gaveUpOnNext()
             }
         }
     }
@@ -1041,6 +1076,7 @@ final class AppModel {
     }
 
     func stop() {
+        nextUntil = .distantPast            // also when the next episode is on its way
         guard canControl else { return }
         localPlayer.cancelHold()
         control(ControlRequest(action: "stop"))
@@ -1200,6 +1236,10 @@ final class AppModel {
         var symbol: String
     }
     var statusHint: StatusHint?
+    /// Find Subtitles Online (SubtitleSearch.swift): its window, and whether
+    /// this build can search at all.
+    var subtitleSearch: SubtitleSearch?
+    var subtitleSearchOffered = false
     @ObservationIgnored private var statusHintToken = 0
 
     /// The session plays on a real Apple TV (not This Mac or a simulator).
@@ -1307,7 +1347,14 @@ final class AppModel {
     @ObservationIgnored var darkScreenOffered: String?
     /// The ⓘ explanation held open (snapshots, LUFTBRO_SNAPSHOT_PLAN do-darkinfo).
     var darkScreenExplainerShown = false
-    /// Session for which the user closed the Up Next card.
+    /// Next episode by itself (AppModel+AutoNext.swift): the position it
+    /// starts at, how many started in a row, and the change under way.
+    var autoNextAt: Double?
+    var autoNextRun = 0
+    @ObservationIgnored var autoNextRanAt = Date.distantPast
+    @ObservationIgnored var nextPath: String?
+    @ObservationIgnored var nextUntil = Date.distantPast
+    /// File for which the user closed the Up Next card.
     var upNextDismissedFor: String?
 
     var remaining: Double? {
@@ -1320,8 +1367,8 @@ final class AppModel {
     /// last 2½ minutes. Not before known credits: with short credits that
     /// would cover the final scene (and Space would play the next episode).
     var showUpNextCard: Bool {
-        guard upNext != nil, canControl, let r = remaining, let sid = live?.session?.id,
-              upNextDismissedFor != sid else { return false }
+        guard upNext != nil, canControl, let r = remaining, let path = live?.session?.file?.path,
+              upNextDismissedFor != path else { return false }
         return sessionMarkers?.credits != nil ? inCredits : r <= 150
     }
 
@@ -1368,14 +1415,10 @@ final class AppModel {
         return lastPlayedProbe?.path == last ? lastPlayedProbe?.next : nil
     }
 
-    /// Recent, what plays included (in its place). The suggestion stays in its
-    /// row too if it is listed; it only gets a row below when it isn't, so
-    /// starting something never moves a file out of the list.
-    var libraryRecents: [HistoryEntry] { Array(recents.prefix(10)) }
-
-    /// The suggestion's own row at the bottom: only for an episode not listed.
+    /// The suggestion's own row at the bottom: only for an episode not listed,
+    /// and not one just removed from the list.
     var librarySuggestion: NextEpisode? {
-        guard let next = libraryNext, next.path != nowPlayingPath,
+        guard let next = libraryNext, next.path != nowPlayingPath, !removedRecents.contains(next.path),
               !libraryRecents.contains(where: { $0.path == next.path }) else { return nil }
         return next
     }
@@ -1418,7 +1461,12 @@ final class AppModel {
     /// would (playback carries on); the playing row brings the player back. A
     /// held key steps through without reading every file on the way.
     func moveLibrarySelection(by step: Int) {
-        moveLibrarySelection { i, count in i.map { $0 + step } ?? (step > 0 ? 0 : count - 1) }
+        moveLibrarySelection { i, count in
+            if let i { return i + step }
+            // The loaded file's row was removed: from between its neighbours.
+            if let gap = libraryGap, gap.path == libraryCursor ?? probe?.path { return gap.row + (step > 0 ? step - 1 : step) }
+            return step > 0 ? 0 : count - 1
+        }
     }
 
     /// Rows Page Up / Page Down move.
@@ -1431,9 +1479,7 @@ final class AppModel {
 
     /// target: the row to go to, from the current one (nil: none) and the row count.
     private func moveLibrarySelection(_ target: (Int?, Int) -> Int) {
-        var order = libraryRecents.map(\.path)
-        if let playing = nowPlayingPath, !order.contains(playing) { order.insert(playing, at: 0) }
-        if let next = librarySuggestion { order.append(next.path) }
+        let order = libraryRows
         guard !order.isEmpty else { return }
         let current = libraryCursor ?? (showsPlayer ? nowPlayingPath : probe?.path)
         let i = current.flatMap { order.firstIndex(of: $0) }
@@ -1454,7 +1500,7 @@ final class AppModel {
         libraryCursor = path
         libraryMoveSeq += 1
         let seq = libraryMoveSeq
-        Task {
+        libraryOpenTask = Task {
             try? await Task.sleep(for: .milliseconds(150))
             guard seq == libraryMoveSeq else { return }
             playerVisible = false
@@ -1463,16 +1509,17 @@ final class AppModel {
         }
     }
 
-    /// Space: the library's selected row plays (resumed), or pauses /
-    /// resumes when it is what is playing. False when there is nothing to do.
+    /// Space: pauses / resumes what plays, whatever file is on screen or
+    /// selected (pressing it to pause must never replace the film on the TV;
+    /// Return, a double-click or the Play button do that). With nothing
+    /// playing, the library's selected row plays, resumed. False when there is
+    /// nothing to do.
     func playOrPauseLibrarySelection() -> Bool {
-        // While browsing during playback the player is what's on screen:
-        // Space pauses it (Return plays the browsed row).
-        let selectedIsPlaying = showsPlayer
-            || (libraryCursor == nil && probe?.path != nil && probe?.path == nowPlayingPath)
-        if selectedIsPlaying {
-            guard canControl else { return false }
-            if spaceRunsMarker() { return true }       // Skip Intro / Next Episode just appeared
+        if showsPlayer || nowPlayingPath != nil {
+            // Still starting: nothing to pause yet, and nothing else to start.
+            guard canControl else { return nowPlayingPath != nil }
+            // Skip Intro / Up Next just appeared, where they can be seen.
+            if showsPlayer, spaceRunsMarker() { return true }
             togglePause()
             return true
         }
@@ -1512,17 +1559,25 @@ final class AppModel {
     /// "Play Now" on the Up Next card: same TV, matching audio and subtitles.
     func playNext() {
         guard let next = upNext else { return }
-        let choices = currentChoices()
-        // This Mac: the window (and full screen) stays for the next episode.
-        if playsOnThisMac { localPlayer.holdForNextStream(cue: ("forward.end.alt.fill", "Next episode")) }
-        Task { await openNext(next, carrying: choices, autoplay: true) }
+        goToNext(next)
     }
 
-    private func openNext(_ next: NextEpisode, carrying c: Choices, autoplay: Bool) async {
+    private func goToNext(_ next: NextEpisode) {
+        nextPath = next.path
+        nextUntil = Date().addingTimeInterval(60)
+        let choices = currentChoices()
+        let seen = inCredits || (remaining ?? 0) <= 150
+        // This Mac: the window (and full screen) stays for the next episode.
+        if playsOnThisMac { localPlayer.holdForNextStream(cue: ("forward.end.alt.fill", "Next episode")) }
+        Task { await openNext(next, carrying: choices, autoplay: true, previousWatched: seen) }
+    }
+
+    private func openNext(_ next: NextEpisode, carrying c: Choices, autoplay: Bool, previousWatched: Bool = false) async {
         let finishedName = c.probe.map { Fmt.name($0.displayName, $0.nameInfo).title }
         await openFile(path: next.path)
         guard let p = probe, p.path == next.path else {
             localPlayer.cancelHold()                // couldn't open it: no stream is coming
+            if autoplay { gaveUpOnNext() }
             return
         }
         // Opening a file lists it in Recents, so the probe nearly always has a
@@ -1539,11 +1594,26 @@ final class AppModel {
             selectedDeviceID = id
             userPickedDevice = true
         }
-        if autoplay {
-            play(startPosition: resumeEntry?.resumePosition)
+        // Stop (or the sleep timer) while it was being read: it stays ready to play.
+        if autoplay, goingToNext {
+            play(startPosition: resumeEntry?.resumePosition, previousWatched: previousWatched)
+            if !startingPlayback { gaveUpOnNext() }         // no TV to play on, or it needs pairing
         } else {
             upNextAfter = finishedName
         }
+    }
+
+    /// The next episode didn't start. If the last one has ended meanwhile,
+    /// that was the end of watching after all.
+    private func gaveUpOnNext() {
+        guard goingToNext else { return }
+        nextUntil = .distantPast
+        guard !phase.isActive else { return }
+        localPlayer.cancelHold()
+        playerVisible = false
+        setSleepTimer(minutes: nil)
+        endDarkScreen()
+        Task { await refreshResumeAfterPlayback() }
     }
 
     /// Track ids in `new` that best match the ones chosen in `old`: same

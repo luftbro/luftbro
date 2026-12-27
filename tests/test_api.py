@@ -338,6 +338,10 @@ class ApiTest(TempDirMixin, unittest.TestCase):
                                 ({"subtitle_delay": -90, "subtitle_scale": 25 / 23.976}, (-60.0, 25 / 23.976))):
                 self.assertEqual(self.request("POST", "/api/play", {**body, **extra}), (200, {"ok": True}))
                 self.assertEqual((made[-1]["subtitle_delay"], made[-1]["subtitle_scale"]), want)
+            for extra, want in (({}, False), ({"previous_watched": True}, True)):
+                left = self.controller.session
+                self.request("POST", "/api/play", {**body, **extra})
+                self.assertIs(left.watched, want)
         self.controller.session = None
 
     def test_local_only_mode_refuses_real_devices(self):
@@ -625,6 +629,34 @@ class ThumbsAndNextTest(ApiTest):
             self.request("GET", "/api/probe?remember=0&path=" + str(b.path))
             names = [e["name"] for e in self.request("GET", "/api/recent")[1]["items"]]
             self.assertEqual(names[:2], ["b.mkv", "a.mkv"])
+
+    def test_remove_from_recent(self):
+        d = self.make_tempdir()
+        a, b = d / "a.mkv", d / "b.mkv"
+        for f in (a, b):
+            f.write_bytes(b"x")
+            api.history.record(f, position=600, duration=1200, audio=1, subtitle=0, device_id="X")
+        link = d / "link.mkv"
+        link.symlink_to(a)
+
+        def listed():
+            items = self.request("GET", "/api/recent")[1]["items"]
+            return [e["name"] for e in items if e["path"].startswith(str(d))]
+
+        # By a path that leads to the file; the file itself stays.
+        self.assertEqual(self.request("POST", "/api/recent/remove", {"path": str(link)}), (200, {"ok": True}))
+        self.assertEqual(listed(), ["b.mkv"])
+        self.assertIsNone(api.history.resume_info(a))
+        self.assertTrue(a.exists())
+        # A file that is not listed is fine.
+        self.assertEqual(self.request("POST", "/api/recent/remove", {"path": str(a)}), (200, {"ok": True}))
+        self.assertEqual(listed(), ["b.mkv"])
+        for body in ({}, {"path": ""}, {"path": 3}):
+            with self.subTest(body=body):
+                self.assertEqual(self.request("POST", "/api/recent/remove", body)[0], 400)
+        # A session still playing the file lists it again at its next save.
+        api.history.record(a, position=700, duration=1200, audio=1, subtitle=0, device_id="X")
+        self.assertEqual(listed(), ["a.mkv", "b.mkv"])
 
     def test_thumbs_unknown_file(self):
         status, body = self.request("GET", "/api/thumbs?path=/nonexistent.mkv")

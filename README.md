@@ -63,8 +63,8 @@ this way.
 
 A subtitle file made for another release of the film often runs a few seconds
 early or late all the way through, or drifts further off as the film goes on
-because that release ran at another frame rate. **Subtitles → Delay → Sync
-Automatically** listens to a few minutes of the audio with the sound classifier
+because that release ran at another frame rate. **Subtitles → Fix Subtitle
+Timing** listens to a few minutes of the audio with the sound classifier
 built into macOS and moves the subtitles to where people are talking ("Subtitles
 moved 2.4 s later"). Subtitles that drift get stretched to fit from start to
 finish ("Subtitles stretched 4.3 % to fit, made for 25 fps"). If it isn't sure,
@@ -124,28 +124,32 @@ any other key and it's back. The switch next to the sleep timer turns this off.
   <img src="docs/assets/darken-screen.jpg" width="480" alt="Below the audio and subtitle tiles: the Sleep Timer, and Darken Mac screen with an info button and a switch that is on. The info button's explanation is open: the screen goes dark a couple of seconds after a film starts on the TV, the playback keys still work, and the mouse brings it back">
 </p>
 
-### No account, no analytics
+### No account needed, no analytics
 
 No subscription either. The stream goes from your Mac to your TV over your
-own network, and nothing about you or what you watch goes anywhere else.
-The one other request is a daily look at GitHub for a newer version, which you
-can turn off.
+own network. Once a day Luftbro looks at GitHub for a newer version, which you
+can turn off. Searching for subtitles online is optional, needs your own
+OpenSubtitles.com account, and sends them the film's title and a fingerprint of
+the file. Nothing else about you or what you watch leaves your network.
 
 ### Also
 
 - Text subtitles (SRT, ASS, WebVTT) inside the file or next to it, `Subs/`
   folders included. Blu-ray PGS subtitles are read as text with the OCR built
   into macOS.
+- Find subtitles online and download them from
+  [OpenSubtitles.com](https://opensubtitles.com), with your own free account
+  there.
 - A series remembers your audio, subtitles and subtitle timing from one episode
-  to the next. When an episode ends, the next one is loaded ready to play, but
-  it never starts by itself.
+  to the next. When an episode ends, the next one of the show starts after a
+  countdown you can cancel, or turn off altogether.
 - Resume or Start Over, and a list of recent files with how far you got.
 - Playback can move to another Apple TV in the middle of a film, and the Mac
   stays awake while it streams.
 - TVs with Google Cast built in (LG, Sony, Philips, Android and Google TV) play
   the same stream, subtitles included, with no PIN. Over AirPlay those TVs
-  never show the subtitles, so a TV that has both is listed once, as its Cast
-  device.
+  never show the subtitles. A TV that has both is listed under each, to choose
+  from.
 
 More in [Using Luftbro](docs/using.md).
 

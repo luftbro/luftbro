@@ -24,7 +24,7 @@ LUFTBRO_READY {"port": 51234, "token": "b7Qk…"}
 ```
 The backend exits when its stdin is closed (i.e. when the app quits), so the
 app should keep a pipe to the child's stdin open. Backend logs go to stderr.
-`GET /api/health` → `{"ok": true, "version": "1.2", "missing_tools": []}`.
+`GET /api/health` → `{"ok": true, "version": "1.3", "missing_tools": []}`.
 
 ### Only the app may talk to the backend
 
@@ -244,6 +244,11 @@ A history entry:
 
 `GET /api/recent?limit=20` → `{"items": [<history entry>, ...]}` newest first:
 played files and files that were only opened (`position` 0, `audio`/`subtitle`/`device_id` null).
+Up to 50 entries are kept.
+
+`POST /api/recent/remove` `{"path": "/path/movie.mkv"}` → `{"ok": true}`, also when there is no
+entry. Deletes the file's entry, and with it the resume point; never the file. A session playing
+the file adds the entry again at its next save.
 
 `GET /api/probe` additionally returns `"resume": <history entry> | null` for that file.
 
@@ -260,15 +265,15 @@ To resume: `POST /api/play` with the entry's `audio`, `subtitle`, `device_id`,
 Only video-capable AirPlay receivers and Google Cast devices (Bonjour
 `_googlecast._tcp` with the video-out capability bit) are listed (speakers,
 speaker groups and this Mac are filtered out). A TV seen over both (the same
-IPv4 address) is listed once, as its Cast device, also among the persisted
-ones (see Google Cast TVs below). Devices seen in earlier scans stay listed
+IPv4 address) has an entry for each, to choose from (see Google Cast TVs
+below). Devices seen in earlier scans stay listed
 (persisted) with `status: "offline"` so a TV that is switched off doesn't just vanish.
 ```json
 {
   "scanning": false,
   "devices": [
     {"id": "AA:BB:CC:DD:EE:FF", "name": "Living Room", "address": "192.168.1.20",
-     "model": "Apple TV 4K (gen 3)", "kind": "airplay", "paired": true,
+     "model": "Apple TV 4K (gen 3)", "kind": "airplay", "cast_id": null, "paired": true,
      "pairing_required": true, "last_used": true,
      "status": "online", "reachable": true, "rtt_ms": 3.2,
      "last_seen": 1760977000.1, "probed_at": 1760977000.1}
@@ -280,11 +285,14 @@ ones (see Google Cast TVs below). Devices seen in earlier scans stay listed
   digits, no dashes).
 - `kind`: how it is played: `airplay`, `cast` (Google Cast), `local` (This Mac)
   or `simulated`.
+- `cast_id`: for an `airplay` entry of a TV that also has Cast, the id of its
+  Cast entry; else null. Played this way the TV shows no subtitles.
 - `status`: `online` (answers on its AirPlay port, a Cast device on its Cast
   port, usually 8009; `rtt_ms` = TCP connect time) |
   `not_responding` (advertised but doesn't answer — usually asleep, may wake on
   Play; or blocked by the network) | `offline` (seen before, not on the network now).
-- Order: online first (lowest rtt first), then not_responding, then offline.
+- Order: online first (lowest rtt first), then not_responding, then offline; an
+  entry with a `cast_id` comes right after its Cast entry.
 - `POST /api/play` to an `offline` device returns `{"ok": false, "error": "... is offline"}`.
 
 ### Google Cast TVs
@@ -325,6 +333,9 @@ embedded text track, or picture subtitles read as text); burned-in picture
 subtitles ignore both. Changing it is a re-POST too. Picture subtitles (`mode`
 `"ocr"`) are recognised as text before playback starts if that has not
 happened yet (~10 s the first time).
+`previous_watched` (optional, true) saves the file being replaced as watched
+wherever it was: the app sends it when it goes on to the next episode from the
+credits.
 Starts a session (stops any running one). Response `{"ok": true}` or
 `{"ok": false, "error": "..."}`. Progress is then followed through `/api/state`.
 
@@ -335,6 +346,22 @@ app can do it as soon as the track is chosen:
 `ready`, `working`, `failed`, `unavailable` (no Xcode command line tools) or
 `not_needed` (a text track). After the quick pass is `ready`, a more accurate
 pass runs in the background and replaces it for later plays.
+
+### `/api/subtitles/…`
+
+Subtitles from OpenSubtitles.com (`opensubs.py`). The backend keeps the session token in memory only.
+Problems come as status 200 with `{"ok": false, "error": "<text to show>", "reason": "sign_in" | "quota" | null}`.
+
+- `GET account` → `{"available": true, "signed_in": true, "username": "…", "remaining": 19}`. `available` is
+  false in a build without an API key. Sends nothing to OpenSubtitles.
+- `POST login` `{"username", "password"}` → `{"ok": true}` and the account.
+- `POST logout` `{}` → the same.
+- `POST search` `{"path", "languages": ["en"]}` → `{"ok": true, "results": [{"file_id", "language", "release",
+  "film", "same_release", "hearing_impaired", "forced", "ai_translated", "trusted", "downloads"}]}`, best fit for the file first. `film` is set only when the
+  results may be for another film than the file's name says.
+- `POST download` `{"path", "file_id", "language", "hearing_impaired", "forced"}` → `{"ok": true, "subtitle": <track id>}`
+  and the account. The file is saved as `<video>.<language>.opensubtitles.srt` beside the video, else in the config
+  folder, and joins the end of the file's tracks, so the other tracks keep their ids.
 
 ### `GET /api/subsync?path=<file>&subtitle=<id>&audio=<id>`
 How a text subtitle track (text, a sidecar file, or picture subtitles read as

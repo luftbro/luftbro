@@ -102,9 +102,11 @@ extension AppModel {
         darkScreenOffered = nil
     }
 
-    /// Mouse, trackpad or keyboard, anywhere on the Mac.
-    private static func secondsSinceInput() -> Double {
-        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+    /// Mouse, trackpad or keyboard, anywhere on the Mac. A scripted run
+    /// doesn't depend on whoever is using the Mac meanwhile.
+    static func secondsSinceInput() -> Double {
+        if offStage { return 3600 }
+        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
     }
 
     /// Scripted snapshot runs leave the screen of the Mac they run on alone.

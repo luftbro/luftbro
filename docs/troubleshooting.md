@@ -12,7 +12,7 @@ with one Terminal command.
 
 ### The Apple TV isn't listed
 
-It has to be on the same network and awake. Use *Scan for Apple TVs* (⌘R) in
+It has to be on the same network and awake. Use *Scan for TVs* (⌘R) in
 the device menu. AirPlay must be allowed for everyone on the network, or for
 the current user (Apple TV Settings → AirPlay and HomeKit).
 
@@ -67,5 +67,5 @@ Open Diagnostics (⌥⌘I). The Summary names the likely cause, and *Copy Report
   deinterlaced when it's converted, so fast motion can show comb lines.
 - Subtitles made for another cut of the film, with scenes added or removed,
   are early in some parts and late in others: no single delay or stretch fits
-  them, and *Sync Automatically* leaves them alone. Subtitles that drift
+  them, and *Fix Subtitle Timing* leaves them alone. Subtitles that drift
   steadily (made for another frame rate) are stretched to fit.

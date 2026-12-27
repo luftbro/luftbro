@@ -151,7 +151,7 @@ struct PlayerControls: View {
                 // A dot while the picture is adjusted, so a dim picture is explained.
                 .overlay(alignment: .topTrailing) {
                     if !adjustments.pictureIsNeutral {
-                        Circle().fill(Color.accentColor).frame(width: 6, height: 6).offset(x: -4, y: 3)
+                        Circle().fill(Brand.tint).frame(width: 6, height: 6).offset(x: -4, y: 3)
                     }
                 }
         }
@@ -201,30 +201,47 @@ private struct MarkerButton: View {
     var body: some View {
         if let marker = model.activeMarker {
             let credits = marker == .credits
-            Button { model.runMarker() } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: credits ? "forward.end.alt.fill" : "forward.end.fill")
-                    Text(credits ? "Next Episode" : "Skip Intro")
-                    // Faded, not removed: the button keeps its size.
-                    Text("Space")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.white.opacity(0.6)))
-                        .opacity(model.markerTakesSpace ? 1 : 0)
+            let countdown = credits ? model.autoNextSeconds : nil
+            HStack(spacing: 10) {
+                // As on the remote: Space pauses while it counts, so stopping
+                // the countdown for good takes a button of its own.
+                if countdown != nil {
+                    Button { model.dismissUpNext() } label: { chrome { Text("Cancel") } }
+                        .buttonStyle(.plain)
+                        .help("Stay with the credits")
                 }
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.6)))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.75), lineWidth: 1.5))
-                .contentShape(Rectangle())
+                Button { model.runMarker() } label: {
+                    chrome {
+                        Image(systemName: credits ? "forward.end.alt.fill" : "forward.end.fill")
+                        Text(!credits ? "Skip Intro" : countdown.map { "Next Episode in \($0) s" } ?? "Next Episode")
+                            .monospacedDigit()
+                        if countdown == nil {
+                            // Faded, not removed: the button keeps its size.
+                            Text("Space")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.white.opacity(0.6)))
+                                .opacity(model.markerTakesSpace ? 1 : 0)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .help(credits ? "Play the next episode (⏭)" : "Skip the intro (⏭)")
             }
-            .buttonStyle(.plain)
-            .help(credits ? "Play the next episode (⏭)" : "Skip the intro (⏭)")
             .animation(.easeOut(duration: 0.3), value: model.markerTakesSpace)
         }
+    }
+
+    private func chrome(@ViewBuilder _ label: () -> some View) -> some View {
+        HStack(spacing: 8) { label() }
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.6)))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.75), lineWidth: 1.5))
+            .contentShape(Rectangle())
     }
 }
 

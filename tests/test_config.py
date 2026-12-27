@@ -94,6 +94,26 @@ class StateFilesTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()),
                          ["history.json", "movie.mkv", "state.json"])     # no temp files
 
+    def test_history_remove(self):
+        from luftbro import history
+        save = dict(position=100, duration=1000, audio=1, subtitle=0, device_id="X")
+        a, b, part = self.dir / "a.mkv", self.dir / "b.mkv", self.dir / "c.mkv.part"
+        for f in (a, b, part):
+            f.write_bytes(b"x")
+            history.record(f, **save)
+        (self.dir / "sub").mkdir()
+        self.assertTrue(history.remove(self.dir / "sub" / ".." / "a.mkv"))      # resolved
+        self.assertFalse(history.remove(a))                                     # missing entry
+        self.assertTrue(a.exists())
+        # A finished download goes by its old name as well.
+        part.rename(self.dir / "c.mkv")
+        self.assertTrue(history.remove(part))
+        self.assertEqual([e["name"] for e in history.recent()], ["b.mkv"])
+        # The entry of a file that is gone can be removed too.
+        b.unlink()
+        self.assertTrue(history.remove(b))
+        self.assertEqual(json.loads((self.dir / "history.json").read_text()), {})
+
     def test_pyatv_credentials_are_private_after_every_save(self):
         import asyncio
         from luftbro.airplay import PrivateFileStorage

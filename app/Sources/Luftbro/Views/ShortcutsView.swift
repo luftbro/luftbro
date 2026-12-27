@@ -16,7 +16,7 @@ struct ShortcutsView: View {
 
     static let sections: [Section] = [
         Section(title: "Playing", items: [
-            Shortcut(keys: "Space", action: "Play or pause (in the main window: the file selected in the library)"),
+            Shortcut(keys: "Space", action: "Pause / resume what plays; else play the file selected in the library"),
             Shortcut(keys: "← / →", action: "Back / forward 10 s (quick presses add up)"),
             Shortcut(keys: "⌘← / ⌘→", action: "Back / forward 30 s"),
             Shortcut(keys: "⌘.", action: "Stop"),
@@ -32,6 +32,7 @@ struct ShortcutsView: View {
             Shortcut(keys: "⌥↑ / ⌥↓ · Home / End", action: "First / last file"),
             Shortcut(keys: "Page Up / Page Down", action: "Five files up / down"),
             Shortcut(keys: "Return", action: "Play the selected or highlighted file"),
+            Shortcut(keys: "⌫", action: "Remove the selected file from Recent (the video stays on the disk)"),
             Shortcut(keys: "Esc", action: "While playing: the highlight back to what plays"),
             Shortcut(keys: "Tab / ⇧Tab", action: "Move between the TV menu, the buttons, Audio, Subtitles and the library"),
             Shortcut(keys: "Return · Esc", action: "Use what Tab moved to · back to the library"),

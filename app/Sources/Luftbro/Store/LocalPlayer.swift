@@ -234,7 +234,7 @@ final class LocalPlayer: NSObject, NSWindowDelegate {
             w.collectionBehavior.insert(.fullScreenPrimary)     // green button = real full screen
             w.contentAspectRatio = NSSize(width: 16, height: 9)
             // The control bar's three groups need this much before they overlap.
-            w.contentMinSize = NSSize(width: 600, height: 200)
+            w.contentMinSize = NSSize(width: 620, height: 200)
             w.isReleasedWhenClosed = false
             w.delegate = self
             w.setFrameAutosaveName("ThisMacPlayer")

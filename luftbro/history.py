@@ -167,6 +167,24 @@ def recent(limit=20):
     return out
 
 
+def remove(path):
+    """Forget a file: its place in Recents and its resume point. The file
+    itself is not touched, and need not exist. True if there was an entry."""
+    given = Path(path)
+    resolved = given.resolve()
+    keys = {str(given), str(resolved)}
+    if (done := names.completed(resolved)) is not None:
+        keys.add(str(done.resolve()))
+    with _lock:
+        data = _followed()
+        found = [k for k in keys if k in data]
+        for k in found:
+            del data[k]
+        if found:
+            _save(data)
+    return bool(found)
+
+
 def _with_derived(entry):
     """An entry as the API shows it: plus where to resume and what the file is
     (parsed on the way out, so a better parser also improves old entries)."""

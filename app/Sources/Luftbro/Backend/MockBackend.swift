@@ -28,6 +28,12 @@ final class MockBackend: Backend {
             Device(id: "AA:BB:CC:00:00:02", name: "Bedroom", address: "192.168.1.31",
                    model: "Apple TV 4K (gen 2)", paired: false, pairingRequired: true, lastUsed: false,
                    status: "online", reachable: true, rttMs: 7.8, lastSeen: now, probedAt: now),
+            Device(id: "CAST:mock", name: "Den", address: "192.168.1.60",
+                   model: "OLED48", kind: "cast", paired: false, pairingRequired: false, lastUsed: false,
+                   status: "online", reachable: true, rttMs: 5.2, lastSeen: now, probedAt: now),
+            Device(id: "AA:BB:CC:00:00:05", name: "Den", address: "192.168.1.60",
+                   model: "OLED48", kind: "airplay", castId: "CAST:mock", paired: false, pairingRequired: false, lastUsed: false,
+                   status: "online", reachable: true, rttMs: 4.9, lastSeen: now, probedAt: now),
             Device(id: "AA:BB:CC:00:00:03", name: "Office", address: "192.168.1.44",
                    model: "Apple TV HD", paired: true, pairingRequired: true, lastUsed: false,
                    status: "not_responding", reachable: false, rttMs: nil, lastSeen: now - 40, probedAt: now),
@@ -54,8 +60,32 @@ final class MockBackend: Backend {
                          sizeBytes: 9_120_000_000, mtime: now - 30 * 86400, position: 270, duration: 2700, watched: false,
                          resumePosition: 270, audio: 1, subtitle: 1, deviceId: "AA:BB:CC:00:00:02", stereo: true,
                          updatedAt: now - 5 * 86400),
-        ]
+        ] + MockBackend.olderHistory(dir: dir, now: now)
     }()
+
+    /// LUFTBRO_MOCK_RECENTS=<n>: older files that fill the history up to n
+    /// entries (Show All), with episode titles as the backend parses them.
+    private static func olderHistory(dir: String, now: Double) -> [HistoryEntry] {
+        let wanted = ProcessInfo.processInfo.environment["LUFTBRO_MOCK_RECENTS"].flatMap(Int.init) ?? 0
+        let titles = ["The Lamplighter", "Two Rooms", nil, "Everything the Harbour Master Never Wrote Down in His Book", "Low Tide"]
+        return (0..<max(0, wanted - 3)).map { i in
+            let at = now - Double(6 + i) * 86400
+            let watched = i % 3 == 0
+            let position = watched ? 2700 : i % 3 == 1 ? 900 : 0.0
+            let isFilm = i % 6 == 5
+            let season = 1 + i / 12, number = 1 + i % 12
+            let title = titles[i % titles.count]
+            let name = isFilm ? "Quiet.Hours.\(1990 + i).1080p.BluRay.mkv"
+                : String(format: "Harbour.Lights.S%02dE%02d.1080p.WEB-DL.mkv", season, number)
+            let info = isFilm ? NameInfo(title: "Quiet Hours (\(1990 + i))", year: 1990 + i, kind: "movie")
+                : NameInfo(title: "Harbour Lights S\(season) · E\(number)", show: "Harbour Lights", season: season,
+                           episode: number, episodeTitle: title, kind: "episode")
+            return HistoryEntry(path: dir + name, name: name, sizeBytes: 2_000_000_000, mtime: at, position: position,
+                                duration: 2700, watched: watched, resumePosition: position == 900 ? 900 : nil,
+                                audio: 1, subtitle: 0, deviceId: "AA:BB:CC:00:00:01", stereo: false,
+                                updatedAt: at, nameInfo: info)
+        }
+    }
     private var lastWall: Date?
     private var telemetryLevel = "basic"
     /// When each subtitle track's sync was asked for (it "works" for a few seconds).
@@ -82,6 +112,11 @@ final class MockBackend: Backend {
         RecentResponse(items: Array(history.sorted { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }.prefix(limit)))
     }
 
+    func removeRecent(path: String) async throws -> OKResponse {
+        history.removeAll { $0.path == path }
+        return OKResponse(ok: true)
+    }
+
     /// Mirrors the backend: saved every 10 s while playing and on stop/finish.
     private func saveHistory(_ s: Sim) {
         guard s.tvReported else { return }
@@ -101,6 +136,13 @@ final class MockBackend: Backend {
     func peek(path: String) async throws -> ProbeResult { try await probe(path: path) }
 
     func probe(path: String) async throws -> ProbeResult {
+        var p = try await probeFile(path: path)
+        if path.contains("Deep.Water") || path.contains("Deep Water") { p.subtitles = [] }     // a film without subtitles
+        p.subtitles = (p.subtitles ?? []) + (downloadedSubtitles[path] ?? [])
+        return p
+    }
+
+    private func probeFile(path: String) async throws -> ProbeResult {
         try? await Task.sleep(nanoseconds: 450_000_000)
         let name = (path as NSString).lastPathComponent
         let attrs = try? FileManager.default.attributesOfItem(atPath: path)
@@ -442,6 +484,56 @@ final class MockBackend: Backend {
         default:
             return SubtitleSyncStatus(status: "done", offset: 2.4, scale: 1, confidence: 0.7, note: nil, method: "classifier")
         }
+    }
+
+    /// Sign-in is made up: any name, any password but "wrong".
+    private var onlineUser: String?
+    private var downloadsLeft = 20
+    private var downloadedSubtitles: [String: [SubtitleTrack]] = [:]
+
+    func onlineSubtitleAccount() async throws -> OnlineSubtitleAccount {
+        OnlineSubtitleAccount(ok: true, available: true, signedIn: onlineUser != nil, username: onlineUser,
+                              remaining: onlineUser == nil ? nil : downloadsLeft)
+    }
+
+    func onlineSubtitleSignIn(username: String, password: String) async throws -> OnlineSubtitleAccount {
+        try? await Task.sleep(for: .milliseconds(600))
+        guard password != "wrong" else {
+            return OnlineSubtitleAccount(ok: false, error: "Wrong username or password. OpenSubtitles wants the username, not the email address.",
+                                         reason: "sign_in", available: true, signedIn: false)
+        }
+        onlineUser = username
+        return try await onlineSubtitleAccount()
+    }
+
+    func onlineSubtitleSignOut() async throws -> OnlineSubtitleAccount {
+        onlineUser = nil
+        return try await onlineSubtitleAccount()
+    }
+
+    func onlineSubtitleSearch(path: String, languages: [String]) async throws -> OnlineSubtitleResults {
+        try? await Task.sleep(for: .milliseconds(800))
+        let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        let l = languages.first ?? "en"
+        guard l != "is" else { return OnlineSubtitleResults(ok: true, results: []) }
+        return OnlineSubtitleResults(ok: true, results: [
+            OnlineSubtitle(fileId: 1, language: l, release: name, sameRelease: true, trusted: true, downloads: 8412),
+            OnlineSubtitle(fileId: 2, language: l, release: name + ".SDH", hearingImpaired: true, trusted: true, downloads: 3120),
+            OnlineSubtitle(fileId: 3, language: l, release: name.replacingOccurrences(of: "WEB-DL", with: "BluRay.x265-LONGGROUPNAME"), downloads: 940),
+            OnlineSubtitle(fileId: 4, language: l, release: name, aiTranslated: true, downloads: 12),
+        ])
+    }
+
+    func onlineSubtitleDownload(path: String, _ s: OnlineSubtitle) async throws -> OnlineSubtitleAccount {
+        try? await Task.sleep(for: .milliseconds(800))
+        downloadsLeft -= 1
+        let id = (try await probe(path: path)).subtitleTracks.count + 1
+        downloadedSubtitles[path, default: []].append(
+            SubtitleTrack(id: id, label: "\(s.language)  OpenSubtitles (subrip)", lang: s.language, title: "OpenSubtitles", codec: "subrip",
+                          isDefault: false, forced: false, external: true, mode: "soft"))
+        var r = try await onlineSubtitleAccount()
+        r.subtitle = id
+        return r
     }
 
     func setTelemetry(level: String) async throws -> OKResponse {

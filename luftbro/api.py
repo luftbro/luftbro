@@ -5,6 +5,7 @@ import hmac
 import http.server
 import json
 import os
+import re
 import secrets
 import signal
 import sys
@@ -14,7 +15,7 @@ import traceback
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, airplay, episodes, history, markers, names, ocrsubs, poster, subsync
+from . import __version__, airplay, episodes, history, markers, names, ocrsubs, opensubs, poster, subsync
 from .config import ensure_tool_path
 from .media import MediaError, audio_plan, probe
 from .session import RTT_INTERVALS, Session, sweep_stale_workdirs
@@ -67,6 +68,7 @@ class Controller:
             thumbs=lambda: self.thumbs, markers=lambda m: self.markers_for(str(m.path)),
             busy=lambda: bool(self.session and self.session.phase in ("preparing", "connecting")))
         self.subsync = subsync.SyncStore()
+        self.opensubs = opensubs.OpenSubtitles()
         self.telemetry_level = "basic"
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
@@ -176,8 +178,58 @@ class Controller:
             raise ApiError("picture subtitles can't be synced automatically")
         return {"ok": True, **self.subsync.status(media, sub, track)}
 
+    # ---- OpenSubtitles.com ------------------------------------------------
+
+    def subtitles_online(self, action, body):
+        """Sign in, sign out, search or download (opensubs.py). What went
+        wrong comes with a `reason` the app acts on (sign_in, quota)."""
+        try:
+            return {"ok": True, **getattr(self, "_subtitles_" + action)(body)}
+        except opensubs.SubtitleServiceError as e:
+            return {"ok": False, "error": str(e), "reason": e.reason or None, **self.opensubs.account()}
+
+    def _subtitles_login(self, body):
+        username, password = body.get("username"), body.get("password")
+        if not (isinstance(username, str) and username.strip() and isinstance(password, str) and password):
+            raise ApiError("username and password are required")
+        return self.opensubs.login(username.strip(), password)
+
+    def _subtitles_logout(self, body):
+        return self.opensubs.logout()
+
+    def _subtitles_search(self, body):
+        languages = body.get("languages")
+        if not isinstance(languages, list) or not languages or not all(isinstance(x, str) and x for x in languages):
+            raise ApiError("languages must be a list of language codes")
+        media = self._media(body.get("path") or "")
+        return {"results": self.opensubs.search(media, languages)}
+
+    def _subtitles_download(self, body):
+        media = self._media(body.get("path") or "")
+        try:
+            file_id = int(body.get("file_id"))
+        except (TypeError, ValueError) as e:
+            raise ApiError("file_id must be a number") from e
+        language = body.get("language")
+        if not isinstance(language, str) or not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z]{2,4})?", language):
+            raise ApiError("language must be a language code")
+        content = self.opensubs.download(file_id)
+        opensubs.save(media, content, language, bool(body.get("hearing_impaired")), bool(body.get("forced")))
+        media.add_downloads()
+        # Also when the same text was there already, under another name.
+        track = next((i for i, t in enumerate(media.subs, 1) if t.file and t.file.read_bytes() == content), None)
+        if track is None:
+            raise opensubs.SubtitleServiceError("The subtitles couldn’t be saved.")
+        return {"subtitle": track, **self.opensubs.account()}
+
     def recent(self, limit):
         return {"items": history.recent(limit)}
+
+    def forget_recent(self, path):
+        if not isinstance(path, str) or not path:
+            raise ApiError("path is required")
+        history.remove(Path(path).expanduser())
+        return {"ok": True}
 
     def devices_json(self, refresh, probe_only):
         if refresh or not self.devices.devices:
@@ -247,6 +299,8 @@ class Controller:
 
         async def start():
             if self.session:
+                # Left for the next episode in the credits: seen, wherever they start.
+                self.session.watched = bool(body.get("previous_watched"))
                 await self.session.stop()
             self.session = Session(self.telemetry, self.devices, media, audio, sub, conf,
                                    stereo=bool(body.get("stereo")), workdir=self.workdir,
@@ -419,6 +473,7 @@ class ApiHandler(http.server.BaseHTTPRequestHandler):
             "/api/state": lambda: c.state(int_param(q, "since", 0)),
             "/api/devices": lambda: c.devices_json(q.get("refresh") == "1", q.get("probe") == "1"),
             "/api/probe": lambda: c.probe(q.get("path", ""), q.get("remember") != "0"),
+            "/api/subtitles/account": lambda: {"ok": True, **c.opensubs.account()},
             "/api/recent": lambda: c.recent(int_param(q, "limit", 20)),
             "/api/ocr": lambda: c.ocr(q.get("path", ""), q.get("subtitle", "0")),
             "/api/thumbs": lambda: c.thumbnails(q.get("path", ""), q.get("make") != "0"),
@@ -452,8 +507,11 @@ class ApiHandler(http.server.BaseHTTPRequestHandler):
             "/api/control": lambda: c.control(body),
             "/api/pair": lambda: c.pair(body.get("device_id")),
             "/api/pair/pin": lambda: c.pair_pin(body.get("pin", "")),
+            **{f"/api/subtitles/{a}": lambda a=a: c.subtitles_online(a, body)
+               for a in ("login", "logout", "search", "download")},
             "/api/telemetry": lambda: c.set_telemetry_level(body.get("level")),
             "/api/local/report": lambda: c.local_report(body),
+            "/api/recent/remove": lambda: c.forget_recent(body.get("path")),
         }
         fn = routes.get(urlparse(self.path).path)
         if fn is None:

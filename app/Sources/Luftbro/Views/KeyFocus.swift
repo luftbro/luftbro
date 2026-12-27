@@ -6,7 +6,7 @@ import SwiftUI
 /// fields and lists and these buttons and menus would be out of reach). The key
 /// monitor (AppDelegate) moves it; each control marks itself with
 /// `.keyFocus(…)`, draws the ring while it has it and says what Return does
-/// (Space always plays or pauses the library's selection). The library is
+/// (Space always pauses what plays, else plays the library's selection). The library is
 /// where focus starts and where Esc brings it back.
 enum KeyFocus: Hashable, CaseIterable {
     // Tab order: as on screen, top to bottom. The ready screen has startOver,

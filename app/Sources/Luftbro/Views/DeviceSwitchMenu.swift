@@ -15,9 +15,9 @@ struct DeviceSwitchMenu: View {
             // While moving: "Living Room → Bedroom…" until the new TV reports.
             if let pending = model.pendingDeviceID, pending != current,
                let target = model.devices.first(where: { $0.id == pending }) {
-                Label("\(name) → \(target.displayName)…", systemImage: target.deviceKind.symbol)
+                Label { Text("\(name) → \(target.displayName)…") } icon: { target.deviceKind.icon }
             } else {
-                Label(name, systemImage: device?.deviceKind.symbol ?? "airplayvideo")
+                Label { Text(name) } icon: { (device?.deviceKind ?? .airplay).icon }
             }
         }
         .labelStyle(.titleAndIcon)
@@ -36,35 +36,15 @@ private struct DeviceSwitchItems: View {
         let current = model.live?.session?.device?.id
         Section("Play on") {
             ForEach(model.devices) { d in
-                Button {
-                    model.switchDevice(d.id)
-                } label: {
-                    if d.id == current {
-                        Label(Self.title(d, current: true), systemImage: "checkmark")
-                    } else {
-                        Label(Self.title(d, current: false), systemImage: d.deviceKind.symbol)
-                    }
+                // A checkmark on the one playing, beside its icon.
+                Toggle(isOn: Binding(get: { d.id == current }, set: { _ in model.switchDevice(d.id) })) {
+                    Label { Text(d.menuTitle) } icon: { d.deviceKind.icon }
                 }
                 .disabled(d.reachability == .offline || d.id == current || !model.canControl)
             }
         }
         Divider()
-        Button("Scan for Apple TVs") { Task { await model.loadDevices(.refresh) } }
+        Button("Scan for TVs") { Task { await model.loadDevices(.refresh) } }
             .disabled(model.scanning)
-    }
-
-    /// "Bedroom — Google Cast · not responding".
-    private static func title(_ d: Device, current: Bool) -> String {
-        var parts = d.deviceKind.label.map { [$0] } ?? []
-        if !current, let s = status(d) { parts.append(s) }
-        return parts.isEmpty ? d.displayName : d.displayName + " — " + parts.joined(separator: " · ")
-    }
-
-    private static func status(_ d: Device) -> String? {
-        switch d.reachability {
-        case .online: return d.needsPairing ? "needs pairing" : nil
-        case .notResponding: return "not responding"
-        case .offline: return "offline"
-        }
     }
 }

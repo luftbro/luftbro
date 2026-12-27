@@ -97,14 +97,17 @@ struct DevicePicker: View {
             Menu {
                 DevicePickerItems()
             } label: {
-                Label(d?.displayName ?? (model.scanning ? "Looking…" : "Choose Apple TV"),
-                      systemImage: d?.deviceKind.symbol ?? "airplayvideo")
+                Label {
+                    Text(d?.displayName ?? (model.scanning ? "Looking…" : "Choose TV"))
+                } icon: {
+                    (d?.deviceKind ?? .airplay).icon
+                }
             }
             .labelStyle(.titleAndIcon)
             .fixedSize()
             StatusDot(color: dotColor(d))
         }
-        .help(d.map(hint) ?? "The Apple TV to play on")
+        .help(d.map(hint) ?? "The TV to play on")
         .keyFocus(.device, radius: 8) { DevicePickerItems() }
     }
 
@@ -123,7 +126,8 @@ struct DevicePicker: View {
         case .notResponding: status = "Not responding; Play will try to wake it"
         case .offline: status = "Offline"
         }
-        return d.deviceKind.label.map { "\($0) · \(status)" } ?? status
+        return [d.deviceKind.label, status, d.showsSubtitles ? nil : "Subtitles don’t show over AirPlay on this TV"]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
 }
@@ -135,29 +139,17 @@ private struct DevicePickerItems: View {
     var body: some View {
         Picker("Apple TV", selection: Binding(get: { model.selectedDeviceID ?? "" }, set: { model.selectDevice($0) })) {
             ForEach(model.devices) { d in
-                Label(deviceTitle(d), systemImage: d.deviceKind.symbol).tag(d.id)
+                Label { Text(d.menuTitle) } icon: { d.deviceKind.icon }.tag(d.id)
             }
         }
         .pickerStyle(.inline)
         .labelsHidden()
         if model.devices.isEmpty {
-            Text(model.scanning ? "Looking for Apple TVs…" : "No Apple TVs found")
+            Text(model.scanning ? "Looking for TVs…" : "No TVs found")
         }
         Divider()
-        Button("Scan for Apple TVs") { Task { await model.loadDevices(.refresh) } }
+        Button("Scan for TVs") { Task { await model.loadDevices(.refresh) } }
             .disabled(model.scanning)
-    }
-
-    /// "Living Room — AirPlay · online · 4 ms".
-    private func deviceTitle(_ d: Device) -> String {
-        var parts = d.deviceKind.label.map { [$0] } ?? []
-        switch d.reachability {
-        case .online: parts.append(d.rttMs.map { "online · \(Fmt.ms($0))" } ?? "online")
-        case .notResponding: parts.append("not responding")
-        case .offline: parts.append("offline")
-        }
-        if d.needsPairing { parts.append("needs pairing") }
-        return d.displayName + " — " + parts.joined(separator: " · ")
     }
 }
 
@@ -208,20 +200,14 @@ private struct PlayButtons: View {
                 if model.startingPlayback { ProgressView().controlSize(.small) } else { Image(systemName: "play.fill") }
                 Text(title)
             }
-            .font(.title3.weight(.semibold))
-            .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 8)
-            .frame(minWidth: 140, minHeight: 34)
+            .frame(minWidth: 130)
         }
-        .buttonStyle(.borderedProminent)
-        .buttonBorderShape(.capsule)
-        .controlSize(.large)
+        .buttonStyle(AccentButtonStyle(large: true))
         // Its own width, always: the row offers each of its three parts a
         // third, too little for a longer title ("Pair & Resume 16:21"). The
         // sides share what's left.
         .fixedSize()
-        .tintGlow(Capsule(), radius: model.canPlay ? 14 : 0)
         .keyboardShortcut(.defaultAction)
         .keyFocus(.play, radius: 100) { if model.canPlay { action() } }
     }
@@ -257,6 +243,7 @@ private struct ChoiceTiles: View {
             .keyFocus(.subtitles, radius: 12) {
                 SubtitleMenuContent(probe: probe, inPlayer: false, state: model.subtitleMenuState(probe, inPlayer: false))
             }
+            .overlay(alignment: .topTrailing) { SubtitleTileButton(probe: probe) }
         }
     }
 }

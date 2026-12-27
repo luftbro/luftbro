@@ -129,6 +129,7 @@ class Session:
         self._stale_empty_logged = False
         self._quiet_logged = False      # the Apple TV's silence while paused is logged
         self._paused_since = None          # when the current pause began
+        self.watched = False                # saved as watched, whatever the position
         self._history_saved_at = 0.0
         self._history_saved_pos = None      # position of the last save
         self._history_gen = 0               # the newest save; older ones still waiting are dropped
@@ -720,7 +721,8 @@ class Session:
         details = dict(position=pos or 0, duration=self.media.duration,
                        audio=self.media.audio.index(self.audio) + 1,
                        subtitle=self.media.subs.index(self.sub) + 1 if self.sub else 0,
-                       device_id=self.conf.identifier, stereo=self.stereo, finished=finished,
+                       device_id=self.conf.identifier, stereo=self.stereo,
+                       finished=finished or self.watched,
                        subtitle_delay=self.subtitle_delay, subtitle_scale=self.subtitle_scale)
 
         def write():

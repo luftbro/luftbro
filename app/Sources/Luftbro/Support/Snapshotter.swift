@@ -9,11 +9,14 @@ import AppKit
 /// accepted and ignored; the app is always dark). Pages: player, setup, empty (drawer closed), a
 /// Diagnostics tab (overview, charts, segments, events — opens the drawer on
 /// it), diagwin (drawer open, tab unchanged), do-arrowright3 / do-arrowleft
-/// (synthesized arrow keys to the player), do-pause (toggle pause),
+/// (synthesized arrow keys to the player), do-pause (toggle pause), do-space (the key),
 /// do-playrecent (play the first recent file), do-seek75, do-libdown /
 /// do-libup (the library's ↓ / ↑), do-stop, do-return (play the selection),
+/// do-fixtiming / do-fixtiming3 (Fix Subtitle Timing, on subtitle track 3),
 /// do-openrecent1, do-openmatchQuiet (by name), do-darkinfo (the ⓘ beside
-/// Darken Mac screen, open), do-front or do-moveplayer. The app quits after the last
+/// Darken Mac screen, open), do-backspace (⌫, the key), do-libend / do-libhome,
+/// do-showall (Show All / Show Fewer), do-liblog (prints the library's rows
+/// and selection), do-front or do-moveplayer. The app quits after the last
 /// snapshot when LUFTBRO_SNAPSHOT_QUIT=1.
 @MainActor
 enum Snapshotter {
@@ -142,6 +145,28 @@ enum Snapshotter {
     /// Plain-arrow tests against the player, e.g. "arrowright3" (three → presses).
     static func perform(_ action: String) {
         if action == "pause" { AppModel.current?.togglePause(); return }
+        // Space as a key press, through the app's own key monitor.
+        if action == "space", let w = mainWindow,
+           let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                     context: nil, characters: " ", charactersIgnoringModifiers: " ",
+                                     isARepeat: false, keyCode: 49) {
+            NSApp.postEvent(ev, atStart: false)
+            return
+        }
+        // Find Subtitles Online: open it, sign in with a password, pick the n-th result.
+        if action == "findsubs" { AppModel.current?.findSubtitlesOnline(); return }
+        if action.hasPrefix("subsignin"), let s = AppModel.current?.subtitleSearch {
+            s.username = "someone"
+            s.password = String(action.dropFirst(9))
+            Task { await s.signIn() }
+            return
+        }
+        if action.hasPrefix("subpick"), let n = Int(action.dropFirst(7)), let s = AppModel.current?.subtitleSearch,
+           let r = s.results, r.indices.contains(n) {
+            Task { await s.download(r[n]) }
+            return
+        }
         if action == "darkinfo" { AppModel.current?.darkScreenExplainerShown = true; return }
         // Play the first recent file / jump to a time, e.g. "seek75".
         if action == "playrecent" {
@@ -151,7 +176,42 @@ enum Snapshotter {
         // The library's ↑ / ↓ and Stop, as the keys do them.
         if action == "libdown" { AppModel.current?.moveLibrarySelection(by: 1); return }
         if action == "libup" { AppModel.current?.moveLibrarySelection(by: -1); return }
+        if action == "libend" { AppModel.current?.moveLibrarySelection(toLast: true); return }
+        if action == "libhome" { AppModel.current?.moveLibrarySelection(toLast: false); return }
+        if action == "showall" { AppModel.current?.showsAllRecents.toggle(); return }
+        if action == "backspace", let w = mainWindow,
+           let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                     context: nil, characters: "\u{7F}", charactersIgnoringModifiers: "\u{7F}",
+                                     isARepeat: false, keyCode: 51) {
+            NSApp.postEvent(ev, atStart: false)
+            return
+        }
+        if action == "liblog", let m = AppModel.current {
+            func name(_ p: String?) -> String { p.map { ($0 as NSString).lastPathComponent } ?? "-" }
+            print("[snapshot] library: recents=\(m.recents.count) rows=\(m.libraryRows.count) loaded=\(name(m.probe?.path)) resume=\(Fmt.clock(m.resumeEntry?.resumePosition)) cursor=\(name(m.libraryCursor)) playing=\(name(m.nowPlayingPath)) suggested=\(name(m.librarySuggestion?.path)) lastPlayed=\(name(m.lastPlayed?.path)) lastFile=\(name(UserDefaults.standard.string(forKey: "lastFilePath")))")
+            print("[snapshot]   " + m.libraryRows.map { name($0) }.joined(separator: " | "))
+            fflush(stdout)
+            return
+        }
+        if action.hasPrefix("sleep"), let m = Int(action.dropFirst(5)) { AppModel.current?.setSleepTimer(minutes: m); return }
         if action == "stop" { AppModel.current?.stop(); return }
+        // Fix Subtitle Timing, for the n-th subtitle track ("fixtiming3") or the picked one.
+        if action.hasPrefix("fixtiming") {
+            guard let m = AppModel.current else { return }
+            if let id = Int(action.dropFirst(9)), let probe = m.showsPlayer ? m.sessionTracks : m.probe {
+                m.pickSubtitle(id, in: probe, playing: m.showsPlayer)
+            }
+            // Mid-playback a pick restarts the stream first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (m.showsPlayer ? 3 : 0.2)) {
+                MainActor.assumeIsolated {
+                    print("[snapshot] fixtiming: applies=\(m.subtitleSyncApplies) menu=\(m.subtitleSyncMenuApplies) subtitle=\(m.showsPlayer ? m.sessionSubtitleID : m.subtitleID)")
+                    fflush(stdout)
+                    m.syncSubtitlesAutomatically()
+                }
+            }
+            return
+        }
         if action == "return" { AppModel.current?.playLibrarySelection(); return }
         // Open the n-th Recent entry (0 = top), as a click does.
         if action.hasPrefix("openrecent"), let n = Int(action.dropFirst(10)) {

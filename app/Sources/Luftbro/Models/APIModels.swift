@@ -13,6 +13,39 @@ struct OKResponse: Decodable {
     var error: String?
 }
 
+/// POST /api/subtitles/…: the OpenSubtitles account, and an action's outcome.
+struct OnlineSubtitleAccount: Decodable {
+    var ok: Bool?
+    var error: String?
+    var reason: String?         // sign_in | quota
+    var available: Bool?        // false: this build has no key to search with
+    var signedIn: Bool?
+    var username: String?
+    var remaining: Int?         // downloads left today
+    var subtitle: Int? = nil    // download: the new track's id
+}
+
+struct OnlineSubtitleResults: Decodable {
+    var ok: Bool?
+    var error: String?
+    var reason: String?
+    var results: [OnlineSubtitle]?
+}
+
+struct OnlineSubtitle: Decodable, Identifiable {
+    var fileId: Int
+    var language: String
+    var release: String?
+    var film: String?           // set when it may be for another film
+    var sameRelease: Bool?      // same source and release group as the file
+    var hearingImpaired: Bool?
+    var forced: Bool?
+    var aiTranslated: Bool?
+    var trusted: Bool?
+    var downloads: Int?
+    var id: Int { fileId }
+}
+
 struct HealthResponse: Decodable {
     var ok: Bool?
     var version: String?
@@ -205,6 +238,7 @@ struct Device: Decodable, Identifiable, Hashable {
     var address: String?
     var model: String?
     var kind: String?          // airplay | cast | local | simulated
+    var castId: String? = nil  // an AirPlay TV that also has Cast: that entry's id
     var paired: Bool?
     var pairingRequired: Bool?
     var lastUsed: Bool?
@@ -216,6 +250,8 @@ struct Device: Decodable, Identifiable, Hashable {
 
     var displayName: String { name ?? id }
     var deviceKind: DeviceKind { DeviceKind(kind) }
+    /// Over AirPlay a TV that also has Cast (so not an Apple TV) shows no subtitles.
+    var showsSubtitles: Bool { castId == nil }
     var needsPairing: Bool { (pairingRequired ?? false) && !(paired ?? false) }
     var reachability: DeviceReachability {
         switch status?.lowercased() {
@@ -247,6 +283,7 @@ struct PairingState: Decodable, Equatable {
 
 struct PairRequest: Encodable { var deviceId: String }
 struct PinRequest: Encodable { var pin: String }
+struct RemoveRecentRequest: Encodable { var path: String }
 struct TelemetryRequest: Encodable { var level: String }   // "basic" | "detailed"
 
 struct PlayRequest: Encodable {
@@ -258,6 +295,7 @@ struct PlayRequest: Encodable {
     var startPosition: Double?   // omitted when nil
     var subtitleDelay: Double? = nil   // seconds, + = later
     var subtitleScale: Double? = nil   // cue times × this, then the delay; omitted for none (1)
+    var previousWatched: Bool? = nil   // what this replaces was seen to its credits
 }
 
 struct ControlRequest: Encodable {
@@ -448,15 +486,8 @@ enum DeviceKind: String {
 
     init(_ kind: String?) { self = kind.flatMap(DeviceKind.init(rawValue:)) ?? .airplay }
 
-    var symbol: String {
-        switch self {
-        case .airplay, .simulated: return "airplayvideo"
-        case .cast: return "tv"
-        case .local: return "laptopcomputer"
-        }
-    }
-
-    /// The protocol, where it tells TVs apart; nil for This Mac and the simulator.
+    /// The protocol by name, for tooltips and VoiceOver (on screen the icon
+    /// says it: DeviceIcon); nil for This Mac and the simulator.
     var label: String? {
         switch self {
         case .airplay: return "AirPlay"

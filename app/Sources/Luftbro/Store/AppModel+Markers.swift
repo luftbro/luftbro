@@ -93,6 +93,7 @@ extension AppModel {
     /// After each state update: a marker that just appeared takes Space for a while.
     func followMarker() {
         followDetectedMarkers()
+        defer { followAutoNext() }
         let now = activeMarker
         guard now != shownMarker else { return }
         shownMarker = now
@@ -101,8 +102,10 @@ extension AppModel {
         localPlayer.setMarkerShown(now != nil)
         guard let now else { return }
         // VoiceOver: the button appears without focus moving there.
-        Self.announce(now == .credits ? "Next episode available. Press Space to play it."
-                                      : "Intro. Press Space to skip it.")
+        Self.announce(now != .credits ? "Intro. Press Space to skip it."
+                      : asksStillWatching || !UserDefaults.standard.bool(forKey: Self.autoNextKey)
+                      ? "Next episode available. Press Space to play it."
+                      : "The next episode starts by itself. Press Cancel to stop it.")
         let token = markerSpaceToken
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.markerSpaceSeconds) { [weak self] in
             guard let self, self.markerSpaceToken == token else { return }

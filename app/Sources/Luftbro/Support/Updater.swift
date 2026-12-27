@@ -156,14 +156,34 @@ final class Updater {
         bar.isIndeterminate = true
         bar.startAnimation(nil)
         progress.accessoryView = bar
-        // The modal loop keeps serving the main actor, so the check finishes
-        // while the window is up; then the window closes itself.
-        Task {
+        let closing = Task {
             await task.value
-            if NSApp.modalWindow === progress.window { NSApp.abortModal() }
+            if NSApp.modalWindow === progress.window { Self.endModal() }
         }
-        if progress.runModal() != .abort { task.cancel() }
-        await task.value
+        if await Self.runModal(progress) != .abort { task.cancel() }
+        await closing.value
+    }
+
+    /// Runs an alert while the main actor keeps working. Called straight from
+    /// a main-actor task, runModal holds up the main queue until the alert is
+    /// closed, and everything waiting for the main actor with it; started by
+    /// the run loop, its own loop serves the queue.
+    private static func runModal(_ alert: NSAlert) async -> NSApplication.ModalResponse {
+        await withCheckedContinuation { done in
+            RunLoop.main.perform {
+                MainActor.assumeIsolated { done.resume(returning: alert.runModal()) }
+            }
+        }
+    }
+
+    /// Closes the alert `runModal` shows, with `.abort`. The modal loop looks
+    /// at the stop only after an event, so it gets an empty one.
+    private static func endModal() {
+        NSApp.stopModal(withCode: .abort)
+        if let e = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                                      windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) {
+            NSApp.postEvent(e, atStart: false)
+        }
     }
 
     private func check() async {

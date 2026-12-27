@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 
 /// Luftbro's own look, from the icon: a dark room at night lit only by a
-/// screen's warm glow (amber to rose). It shows where no film sets the colours
-/// (nothing loaded yet, starting, Settings) and in the disk image; a loaded
-/// film's colours still take over the window (Ambience).
+/// screen's warm glow (amber to rose). The backdrop shows where there is no film
+/// (nothing loaded yet, starting) and in the disk image; a loaded film's own
+/// backdrop takes its place (Ambience). The accent is the same for every film.
 @MainActor
 enum Brand {
     /// The icon's screen, top and bottom.
@@ -13,11 +13,17 @@ enum Brand {
     /// The room.
     static let night = NSColor(srgbRed: 0.06, green: 0.10, blue: 0.22, alpha: 1)
 
-    /// The accent: the glow, bright on the dark window.
-    static let tint = Color(nsColor: NSColor(srgbRed: 0.93, green: 0.58, blue: 0.38, alpha: 1))
+    /// The accent, as on the website: teal, which no status uses (green, orange
+    /// and red say how playback is doing).
+    static let accent = NSColor(srgbRed: 0.56, green: 0.83, blue: 0.82, alpha: 1)
+    static let tint = Color(nsColor: accent)
+    /// Text and symbols on the accent: white would be too faint on it.
+    static let ink = Color(nsColor: NSColor(srgbRed: 0.04, green: 0.10, blue: 0.12, alpha: 1))
+    /// The Touch Bar's: its button titles are always white.
+    static let deepAccent = NSColor(srgbRed: 0.16, green: 0.42, blue: 0.43, alpha: 1)
 
     /// The window's look with no film: the room, lit from the top.
-    static let look = Ambience.Look(backdrop: backdrop, tint: tint)
+    static let look = Ambience.Look(backdrop: backdrop)
 
     /// Small on purpose, like Ambience's washes: drawn scaled up, it is all
     /// soft gradients anyway.

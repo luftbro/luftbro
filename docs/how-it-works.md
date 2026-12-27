@@ -35,7 +35,7 @@ devices that show video) and, using
 [PyChromecast](https://github.com/home-assistant-libs/pychromecast), has
 Google's Default Media Receiver play the same stream, with nothing converted
 for it. That receiver shows the subtitles. A TV that offers both is listed
-once, as its Cast device, and needs no pairing.
+twice, Cast first, and playing over Cast needs no pairing.
 
 Some HEVC files have lost the times their frames are shown at in an earlier
 remux, so the Apple TV would show them in the order they are stored and the
@@ -92,7 +92,7 @@ last two and a half minutes instead.
 
 ## Syncing subtitles
 
-*Sync Automatically* works on text subtitles, and on picture subtitles that
+*Fix Subtitle Timing* works on text subtitles, and on picture subtitles that
 have been read as text. Luftbro decodes three five-minute stretches of the
 audio, spread over the film, and the sound classifier built into macOS says
 every tenth of a second how sure it is that someone is speaking. The subtitles
@@ -120,7 +120,7 @@ at all.
 
 ## The colour timeline
 
-<img src="screenshots/film.png" width="300" align="right" alt="Another film in Luftbro: its own colour timeline, backdrop and accent colour">
+<img src="screenshots/film.png" width="300" align="right" alt="Another film in Luftbro: its own colour timeline and backdrop">
 
 When a file opens, Luftbro grabs a small frame every 10 seconds (keyframes only,
 so a 45-minute episode takes a few seconds) and picks one colour for each frame.
@@ -131,9 +131,8 @@ see the dark stretches, the daylight and the changes of scene before you jump.
 The idea comes from [@movieluts](https://www.instagram.com/movieluts/).
 
 The same frames set the window's look. The background is a blurred frame from
-the film, with the current scene softly behind the title, and the accent colour
-(progress, Resume) is the film's most vivid colour, adjusted to stay readable.
-That's why every film looks a little different.
+the film, with the current scene softly behind the title, so every film looks a
+little different. The buttons and progress bars keep one colour for all films.
 
 The picture next to the title is the file's cover art if it has one. Otherwise
 it's the title card, found by reading the opening titles with the OCR built
@@ -163,8 +162,14 @@ remote, or another app taking over), Luftbro stops and keeps your place.
 - The stream, to your Apple TV or Cast TV, on your own network.
 - One request a day to GitHub, to see whether there's a newer release. You can
   turn it off in Settings.
-- Nothing else. No account, no analytics. Nothing about you or what you watch
-  is sent anywhere.
+- If you sign in to OpenSubtitles.com to find subtitles: your username and
+  password to sign in, and for each search the film's title (with year, or
+  season and episode), the language, and a fingerprint made from the file's size
+  and its first and last 64 KB. The file's name isn't sent. They see your IP
+  address, as any website does. Nothing goes to them before you sign in, and
+  after that only when you open the search window. The password is kept in the
+  macOS keychain.
+- Nothing else. Luftbro has no account of its own and no analytics.
 
 On the Mac itself, the backend's local API only answers requests that carry a
 secret token made at each launch, so a web page or another program can't drive

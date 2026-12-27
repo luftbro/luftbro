@@ -340,11 +340,8 @@ class Devices:
                     self._discover_cast(timeout))
         finally:
             self.scanning = False
-        # A TV with both AirPlay and Cast is played over Cast (cast.py: its
-        # AirPlay never shows subtitles), so its AirPlay entry is left out.
-        cast_addresses = {str(c.address) for c in casts}
-        self.devices = {c.identifier: c for c in confs
-                        if plays_video(c) and str(c.address) not in cast_addresses}
+        # A TV with both AirPlay and Cast is in the list twice, to choose from.
+        self.devices = {c.identifier: c for c in confs if plays_video(c)}
         self.devices.update({c.identifier: c for c in casts})
         self.devices.update(self.simulated)
         self.reach.begin_scan()
@@ -383,10 +380,8 @@ class Devices:
         entries = [self.to_json(c) for c in self.devices.values()]
         listed = {e["id"] for e in entries}
         last = load_state().get("last_device")
-        cast_addresses = {d["address"] for i, d in self.reach.known.items() if i.startswith("CAST:")}
         for device_id, d in self.reach.known.items():
-            shadowed = not device_id.startswith("CAST:") and d["address"] in cast_addresses
-            if device_id not in listed and not shadowed:
+            if device_id not in listed:
                 entries.append({"id": device_id, "name": d["name"], "address": d["address"],
                                 "model": d.get("model"), "kind": known_kind(device_id), "paired": d.get("paired", False),
                                 "pairing_required": d.get("pairing_required", False),
@@ -394,7 +389,16 @@ class Devices:
         # "This Mac" answers in microseconds; list it after the real TVs anyway.
         entries.sort(key=lambda e: (STATUS_ORDER[e["status"]], e["id"] == self.local.identifier,
                                     e["rtt_ms"] if e["rtt_ms"] is not None else 1e9, e["name"]))
-        return entries
+        # A TV with both: its AirPlay entry comes right after its Cast one, which
+        # shows subtitles (cast.py).
+        casts = {e["address"]: e for e in entries if e["kind"] == "cast"}
+        twins = {}
+        for e in entries:
+            cast = casts.get(e["address"]) if e["kind"] == "airplay" else None
+            e["cast_id"] = cast["id"] if cast else None
+            if cast:
+                twins.setdefault(cast["id"], []).append(e)
+        return [x for e in entries if not e["cast_id"] for x in (e, *twins.get(e["id"], ()))]
 
     def get(self, device_id):
         return self.devices.get(device_id) or self.simulated.get(device_id)

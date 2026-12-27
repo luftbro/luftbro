@@ -91,6 +91,8 @@ None of these are needed to use Luftbro. They're for development and tests.
 | `LUFTBRO_BACKEND_DIR` | The folder the app runs the backend from (a development build) |
 | `LUFTBRO_API_TOKEN` | Sets the backend's API token instead of a random one; give the app the same one to attach it |
 | `LUFTBRO_API_PORT` | Makes the app attach to a backend already listening on this port |
+| `LUFTBRO_OPENSUBTITLES_KEY` | API key for the subtitle search, in place of the one in `opensubs.py`; without either, the search is hidden |
+| `LUFTBRO_OPENSUBTITLES_URL` | Another server for the subtitle search, for tests |
 | `LUFTBRO_LOCAL_ONLY=1` | Keeps a run away from real Apple TVs: no scanning, and it plays only to This Mac or a simulated device |
 | `LUFTBRO_SKIP_SLOW=1` | Skips the tests that run ffmpeg |
 | `LUFTBRO_SIM_SPEED` | Speeds up the simulated Apple TV (same as `--sim-speed`) |

@@ -117,7 +117,7 @@ final class PlayerTouchBar: NSObject, NSTouchBarDelegate {
     private func update() {
         guard let m = AppModel.current else { return }
         let session = m.canControl && m.hasSession
-        let tint = m.ambience?.tint.map { NSColor($0) } ?? NSColor.controlAccentColor
+        let tint = Brand.deepAccent
         backdrop.tint = tint
 
         if session, let file = m.live?.session?.file {

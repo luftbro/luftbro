@@ -27,9 +27,17 @@ and its format: resolution, HDR, the video and audio codecs, CC when
 subtitles are on, and Re-encode when the video has to be converted.
 
 The library under the remote, *Recent*, holds the files you've played or
-opened, with how far you got. For a series, Up Next suggests the next episode.
+opened, with how far you got. It shows ten; *Show All* lists up to 50. To take
+a file off the list, right-click it and choose *Remove from Recent*, or select
+it and press ⌫. That also forgets where you stopped; the video itself stays on
+the disk. For a series, Up Next suggests the next episode.
 When an episode ends, the next one is loaded ready to play, and from the start
-of the credits an Up Next row offers to play it. It never starts by itself.
+of the credits *Up next* under the tiles offers to play it. It goes on
+by itself: ten seconds into the credits when Luftbro knows where they start, else at the
+end. *Cancel* stops that, pausing holds it, and *Playback → Play Next Episode
+Automatically* turns it off. Only the same show's next episode in the folder is
+played. After three in a row with no sign of you it asks *Still watching?* and
+waits. The sleep timer still stops playback at its time.
 
 When Luftbro has to prepare a file before it can play, the ready screen says
 why (for instance "Video will be re-encoded"), with the details in a popover.
@@ -40,17 +48,16 @@ why (for instance "Video will be re-encoded"), with the details in a popover.
 
 The Apple TV picked in the menu at the top left is where everything plays,
 whichever file you start, until you pick another. You can move playback to
-another Apple TV in the middle of a film. If yours isn't listed, use *Scan for
-Apple TVs* (⌘R) in that menu.
+another TV in the middle of a film. If yours isn't listed, use *Scan for TVs*
+(⌘R) in that menu.
 
 The first time you play to an Apple TV, it shows a PIN to type into Luftbro.
 
 TVs with Google Cast built in (LG, Sony, Philips, Android and Google TV) are
 listed too, and need no PIN. They play the same stream, subtitles included.
-Many of them also have AirPlay, but over AirPlay they never show the
-subtitles, so a TV that has both is listed once, as its Cast device. The
-device menus say how each TV plays (AirPlay or Google Cast), and so does the
-now playing bar under the library. Stop in Luftbro closes its player on the
+Many of them also have AirPlay. Such a TV is in the menu twice, with the Cast
+icon first and the AirPlay icon after it, so you can pick either; over AirPlay
+these TVs never show the subtitles, and the menu says so. Stop in Luftbro closes its player on the
 TV. When the TV ends playback itself (Stop on its remote, or another app
 taking over), Luftbro stops too, and Resume picks up from there.
 
@@ -62,12 +69,12 @@ The same list is in the app under *Help → Keyboard Shortcuts* (⌘/).
 
 | Keys | Action |
 |---|---|
-| Space | Play the file selected in the library, or pause / resume it if it's the one playing |
+| Space | Pause / resume what's playing, whatever is selected; with nothing playing, play the file selected in the library |
 | ← / → | Back / forward 10 s (quick presses add up) |
 | ⌘← / ⌘→ | Back / forward 30 s |
 | ⌘↩ | Play / resume the loaded file |
 | ⌘. | Stop |
-| ⏭ (F9) · Space | Skip Intro / Next Episode (Space only while the button is new) |
+| ⏭ (F9) · Space | Skip Intro / Next Episode (Space only while the button is new; during the countdown Space pauses) |
 | H / J | Subtitles half a second earlier / later (as in VLC; quick presses add up to one restart) |
 | ⌘↑ / ⌘↓ | Volume: the TV's, or This Mac's |
 | M | Mute / unmute This Mac |
@@ -81,6 +88,7 @@ The same list is in the app under *Help → Keyboard Shortcuts* (⌘/).
 | ⌥↑ / ⌥↓, Home / End | First / last file |
 | Page Up / Page Down | Five files up / down |
 | Return | Play the selected file |
+| ⌫ | Remove the selected file from Recent (the video stays on the disk) |
 | Tab / ⇧Tab | Move between the TV menu, the buttons, Audio, Subtitles and the library |
 | Return · Esc | Use the button or open the menu Tab moved to · back to the library |
 
@@ -96,7 +104,7 @@ The same list is in the app under *Help → Keyboard Shortcuts* (⌘/).
 | Keys | Action |
 |---|---|
 | ⌘O | Open a video |
-| ⌘R | Scan for Apple TVs |
+| ⌘R | Scan for TVs |
 | ⌥⌘I | Show / hide Diagnostics |
 | ⇧⌘C | Copy the Diagnostics report |
 | ⌘/ | The list of shortcuts |
@@ -135,18 +143,31 @@ If the subtitles are out of sync, **Subtitles → Delay** shifts them earlier or
 later in half-second steps, in one pick, or use H / J. Each file keeps its
 delay (and stretch, below) across launches.
 
-**Subtitles → Delay → Sync Automatically** does it for you, which helps when the
-subtitle file was made for another release of the film (a longer studio logo,
-a cut intro, another frame rate). Luftbro listens to a few minutes of the audio
-and moves the subtitles to where the speech is. A line under the tiles says
-what it found, for example "Subtitles moved 2.4 s later". Subtitles that drift
-further off as the film goes on, because they were made for a release at
-another frame rate (25 fps for a 23.976 fps film, say), are stretched to fit as
-well: "Subtitles stretched 4.3 % to fit (made for 25 fps)". The Delay menu
-then shows the stretch on a line of its own; the delay choices and H / J still
-move the subtitles earlier or later on top of it, and **Use the File's Timing**
-puts them back as the file has them. If Luftbro isn't sure, or the subtitles
-are for another cut of the film, it leaves them as they were and says so.
+**Fix timing** on the Subtitles tile does it for you (*Fix Subtitle Timing* in the
+Subtitles menu and the Playback
+menu), which helps when the subtitle file was made for another release of the
+film (a longer studio logo, a cut intro, another frame rate). Luftbro listens
+to a few minutes of the audio and moves the subtitles to where the speech is. A
+line above or under the tiles says what it found, for example "Subtitles moved
+2.4 s later". Subtitles that drift further off as the film goes on, because
+they were made for a release at another frame rate (25 fps for a 23.976 fps
+film, say), are stretched to fit as well: "Subtitles stretched 4.3 % to fit
+(made for 25 fps)". The Delay menu then shows the stretch on a line of its own;
+the delay choices and H / J still move the subtitles earlier or later on top of
+it, and **Use the File's Timing** puts them back as the file has them. If
+Luftbro isn't sure, or the subtitles are for another cut of the film, it leaves
+them as they were and says so.
+
+No subtitles, or not in your language? **Find online** on the Subtitles tile
+(when the file has none), or *Find Subtitles Online…* in the Subtitles menu and
+the Playback menu, searches [OpenSubtitles.com](https://opensubtitles.com). It
+needs your own free account there, which allows 20 downloads a day. Sign in with
+the username, not the email address. The best fit for
+your file comes first, and subtitles marked "Same release as yours" usually fit
+as they are. If they come early or late, click *Fix timing*. The file
+is saved next to the video, or in Luftbro's own folder when that isn't
+possible, and is there the next time you open the film.
+[What is sent](how-it-works.md#what-leaves-your-mac).
 
 Each series remembers your audio language, subtitles and subtitle delay (and
 stretch), so every episode starts the way you left the last one.

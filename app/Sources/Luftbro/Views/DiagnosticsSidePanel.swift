@@ -151,14 +151,14 @@ private final class SidePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// The drawer's content, full height, in the film's accent colour.
+/// The drawer's content, full height, in Luftbro's accent.
 private struct SidePanelContent: View {
     @Environment(AppModel.self) private var model
     @State private var height = 0.0
 
     var body: some View {
         DiagnosticsDrawer(height: $height, maxHeight: 0, beside: true)
-            .tint(model.ambience?.tint)
+            .tint(Brand.tint)
             // Solid: the drawer's own background lets a little of the window
             // behind it through, which here is the desktop.
             .background(Color(nsColor: .windowBackgroundColor))

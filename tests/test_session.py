@@ -431,6 +431,13 @@ class PlaybackStateTest(TempDirMixin, unittest.TestCase):
         self.assertTrue(saved["watched"])
         self.assertIsNone(saved["resume_position"])
 
+    def test_left_in_the_credits_is_watched(self):
+        self.play_to(100)
+        self.s.watched = True               # play with previous_watched
+        self.s._save_history()
+        saved = history.resume_info(self.s.media.path)
+        self.assertEqual((saved["watched"], saved["resume_position"]), (True, None))
+
     def test_a_long_pause_is_a_break(self):
         self.play_to(100)
         self.s._set_phase("paused")
