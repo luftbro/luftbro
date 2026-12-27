@@ -69,8 +69,8 @@ struct ReadyRemote: View {
                 if let f = model.lastFailure, f.path == probe.path {
                     // The failure stays in view after "Done", until the next Play.
                     HStack(spacing: 6) {
-                        Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
-                        Text("Playback failed\(f.position.map { " at \(Fmt.clock($0))" } ?? "") — \(f.message)")
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Text("Stopped\(f.position.map { " at \(Fmt.clock($0))" } ?? ""): \(f.message)")
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .help(f.message)
@@ -112,7 +112,8 @@ struct DevicePicker: View {
             }
             .labelStyle(.titleAndIcon)
             .fixedSize()
-            StatusDot(color: dotColor(d))
+            // This Mac standing in for a missing TV is nothing to be green about.
+            if !model.noTVFound { StatusDot(color: dotColor(d)) }
         }
         .help(d.map(hint) ?? "The TV to play on")
         .keyFocus(.device, radius: 8) { DevicePickerItems() }
@@ -209,6 +210,8 @@ private struct PlayButtons: View {
 
     var body: some View {
         let pair = model.selectedDevice?.needsPairing == true
+        // Not the TV one expects: the button says so.
+        let place = model.noTVFound && model.selectedDevice?.deviceKind == .local ? " on This Mac" : ""
         VStack(spacing: 8) {
             // The main button stays centred and Start Over sits to its left:
             // centring the pair would move Play sideways when stepping between
@@ -229,10 +232,10 @@ private struct PlayButtons: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 if let start {
                     let verb = picked ? "Play from" : "Resume"
-                    primary("\(pair ? "Pair & \(verb)" : verb) \(Fmt.clock(start))") { model.play(startPosition: start) }
+                    primary("\(pair ? "Pair & \(verb)" : verb) \(Fmt.clock(start))\(place)") { model.play(startPosition: start) }
                         .help(picked ? "Start at the point picked on the timeline (⌘↩)" : "Continue where you left off (⌘↩)")
                 } else {
-                    primary(pair ? "Pair & Play" : "Play") { model.play() }
+                    primary((pair ? "Pair & Play" : "Play") + place) { model.play() }
                         .help("Start streaming (⌘↩)")
                 }
                 Color.clear.frame(maxWidth: .infinity, maxHeight: 0)

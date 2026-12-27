@@ -341,6 +341,15 @@ final class Updater {
             NSWorkspace.shared.open(Self.releasesPage)
             return
         }
+        // The new Luftbro starts in place of this one, which ends the film.
+        if let title = AppModel.current?.playingTitle {
+            let a = NSAlert()
+            a.messageText = "Install now and stop “\(title)”?"
+            a.informativeText = "Luftbro quits to install the update. You can resume the film where it stopped."
+            a.addButton(withTitle: "Install Now")
+            a.addButton(withTitle: "Later")
+            guard a.runModal() == .alertFirstButtonReturn else { return }
+        }
         installError = nil
         state = .downloading(r)
         Task {
@@ -436,7 +445,7 @@ final class Updater {
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", script, "luftbro-update", String(getpid()), Bundle.main.bundleURL.path, new.path]
         try p.run()
-        AppDelegate.quit()
+        AppDelegate.quit(asking: false)
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             MainActor.assumeIsolated {
                 if p.isRunning { p.terminate() }

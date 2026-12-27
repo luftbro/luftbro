@@ -30,7 +30,7 @@ extension AppModel {
     private var autoNextOn: Bool { UserDefaults.standard.bool(forKey: Self.autoNextKey) }
 
     private var autoNextApplies: Bool {
-        guard autoNextOn, upNext != nil, let path = live?.session?.file?.path, upNextDismissedFor != path else { return false }
+        guard autoNextOn, !sleepAtEnd, upNext != nil, let path = live?.session?.file?.path, upNextDismissedFor != path else { return false }
         // Another file's ready screen is up and someone is at the Mac: it
         // would be swapped under their hands, with no countdown in sight.
         guard showsPlayer || Self.secondsSinceInput() > 30 else { return false }

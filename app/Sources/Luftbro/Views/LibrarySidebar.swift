@@ -36,7 +36,7 @@ struct LibraryPanel: View {
                     nextRow(next)
                 }
                 recentList(rows)
-                .opacity(dimmed ? 0.45 : 1)
+                .opacity(dimmed ? 0.7 : 1)
                 .animation(.easeOut(duration: 0.25), value: dimmed)
             }
             .padding(.horizontal, 20)
@@ -67,7 +67,7 @@ struct LibraryPanel: View {
     /// While a film is on, what to watch another time steps back; it is all
     /// there again under the pointer or with ↑ / ↓.
     private var dimmed: Bool {
-        model.showsPlayer && model.phase.isActive && !hovering && model.libraryCursor == nil && contrast != .increased
+        model.showsPlayer && model.phase.isActive && !model.isPaused && !model.undoOffered && !hovering && model.libraryCursor == nil && contrast != .increased
     }
 
     /// The next episode: one click on its play button starts it.
@@ -103,7 +103,18 @@ struct LibraryPanel: View {
 
     private func recentList(_ rows: [ListRow]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            header(title)
+            HStack(alignment: .firstTextBaseline) {
+                header(title)
+                Spacer()
+                if model.undoOffered {
+                    Text("Removed").foregroundStyle(.washSecondary)
+                    Button("Undo") { model.undoRemoveFromRecents() }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.tint)
+                        .help("Put it back (⌘Z)")
+                }
+            }
+            .font(.callout)
             if rows.isEmpty {
                 Text(model.topPath == nil ? "Files you open or play show up here."
                      : "Other files you open or play show up here.")
@@ -147,6 +158,7 @@ struct LibraryPanel: View {
             .font(.title3.weight(.bold))
             .padding(.top, 14)
             .padding(.bottom, 6)
+            .accessibilityAddTraits(.isHeader)
     }
 
     /// Click loads the file (never plays it); double-click starts it. One
@@ -216,7 +228,12 @@ struct LibraryPanel: View {
                 if model.probe?.path == path { model.play(startPosition: model.resumeEntry?.resumePosition) }
             }
         case .recent(let path):
-            if let e = entry(path) { model.playNow(e) }
+            if let e = entry(path) { model.playNow(e); return }
+            // A show's next episode, not opened yet.
+            Task {
+                await model.openFile(path: path)
+                if model.probe?.path == path { model.play(startPosition: model.resumeEntry?.resumePosition) }
+            }
         }
     }
 
@@ -349,6 +366,14 @@ private struct LibraryRow: View {
                 status
             }
             Spacer(minLength: 0)
+            if model.libraryCursor == path {
+                Text(returnHint)
+                    .font(.callout)
+                    .foregroundStyle(.washSecondary)
+                    .monospacedDigit()
+                    .fixedSize()
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.vertical, 3)
         .help(path)
@@ -361,6 +386,13 @@ private struct LibraryRow: View {
     private var isNowPlaying: Bool {
         if case .nowPlaying = kind { return true }
         return false
+    }
+
+    /// What Return does with the highlighted row.
+    private var returnHint: String {
+        if isNowPlaying { return "↩ Player" }
+        if model.nowPlayingPath != nil { return "↩ Play instead" }
+        return entry?.resumePosition.map { "↩ Resume \(Fmt.clock($0))" } ?? "↩ Play"
     }
 
     /// Retry the poster once this file's thumbnails have been made.

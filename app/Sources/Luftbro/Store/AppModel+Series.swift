@@ -18,12 +18,7 @@ extension AppModel {
     private static let seriesChoicesKey = "seriesChoices"
 
     /// "night train" for every episode of Night Train; nil for films.
-    static func seriesKey(_ p: ProbeResult) -> String? {
-        guard p.nameInfo?.kind == "episode",
-              let show = p.nameInfo?.show?.trimmingCharacters(in: .whitespaces).lowercased(), !show.isEmpty
-        else { return nil }
-        return show
-    }
+    static func seriesKey(_ p: ProbeResult) -> String? { showKey(p.nameInfo) }
 
     private static var seriesChoices: [String: SeriesChoice] {
         get {

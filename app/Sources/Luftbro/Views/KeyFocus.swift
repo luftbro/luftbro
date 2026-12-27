@@ -11,7 +11,7 @@ import SwiftUI
 enum KeyFocus: Hashable, CaseIterable {
     // Tab order: as on screen, top to bottom. The ready screen has startOver,
     // play, audio and subtitles; the player stop … darkScreen (play is Play/Pause).
-    case device, startOver, stop, back, play, forward, volume, audio, subtitles, sleep, darkScreen, library
+    case device, startOver, stop, back, play, forward, volumeUp, volumeDown, audio, subtitles, sleep, darkScreen, library
 }
 
 extension View {

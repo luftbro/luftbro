@@ -21,6 +21,8 @@ protocol Backend: AnyObject {
     func recent(limit: Int) async throws -> RecentResponse
     /// Deletes the file's history entry (its resume point too), never the file.
     func removeRecent(path: String) async throws -> OKResponse
+    /// Undoes removeRecent.
+    func restoreRecent(path: String) async throws -> OKResponse
     func devices(_ query: DeviceQuery) async throws -> DevicesResponse
     func pair(deviceID: String) async throws -> OKResponse
     func submitPin(_ pin: String) async throws -> OKResponse

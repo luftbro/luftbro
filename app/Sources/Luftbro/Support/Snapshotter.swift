@@ -208,6 +208,22 @@ enum Snapshotter {
         if action == "libup" { AppModel.current?.moveLibrarySelection(by: -1); return }
         if action == "libend" { AppModel.current?.moveLibrarySelection(toLast: true); return }
         if action == "libhome" { AppModel.current?.moveLibrarySelection(toLast: false); return }
+        if action == "undo" { AppModel.current?.undoRemoveFromRecents(); return }
+        if action == "sleepend" { AppModel.current?.setSleepAtEnd(); return }
+        if action == "closewindow" { mainWindow?.performClose(nil); return }
+        if action == "reopen" {
+            let r = NSApp.delegate?.applicationShouldHandleReopen?(NSApp, hasVisibleWindows: false)
+            print("[snapshot] reopen: \(r.map(String.init) ?? "not handled") dock=\(NSApp.delegate?.applicationDockMenu?(NSApp)?.items.map(\.title) ?? [])")
+            return
+        }
+        if action == "winlog", let m = AppModel.current {
+            print("[snapshot] window=\(mainWindow != nil) phase=\(m.phase) playing=\(m.playingTitle ?? "-") sleepAtEnd=\(m.sleepAtEnd) auto=\(m.autoNextAt.map { "\($0)" } ?? "-") alert=\(m.alert?.title ?? "-") / \(m.alert?.message ?? "-") pin=\(m.pairingAwaitingPin) \(m.pairingError ?? "-")")
+            fflush(stdout)
+            return
+        }
+        if action.hasPrefix("pair") { AppModel.current?.startPairing(deviceID: String(action.dropFirst(4))); return }
+        if action.hasPrefix("pin") { AppModel.current?.submitPin(String(action.dropFirst(3))); return }
+        if action.hasPrefix("openpath") { AppModel.current?.requestOpen(path: String(action.dropFirst(8))); return }
         if action == "showall" { AppModel.current?.showsAllRecents.toggle(); return }
         if action == "backspace", let w = mainWindow,
            let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],

@@ -45,7 +45,7 @@ struct RootView: View {
         .environment(\.isDropTargeted, dropTargeted)
         .task { await model.start() }
         .sheet(isPresented: Binding(get: { model.pairingDeviceID != nil }, set: { if !$0 { model.cancelPairing() } })) {
-            PinSheet().environment(model)
+            PinSheet().environment(model).tint(Brand.tint)
         }
         .sheet(item: $model.subtitleSearch) { s in
             SubtitleSearchSheet(search: s).environment(model).tint(Brand.tint)
@@ -321,7 +321,7 @@ private struct BackendFailedView: View {
     var body: some View {
         VStack(spacing: 16) {
             ContentUnavailableView {
-                Label("The Backend Couldn’t Start", systemImage: "exclamationmark.triangle")
+                Label("Luftbro’s Backend Isn’t Running", systemImage: "exclamationmark.triangle")
             } description: {
                 Text(message)
             } actions: {
@@ -351,7 +351,7 @@ private struct BackendFailedView: View {
                 .padding(.horizontal, 30)
             }
             Text(BackendProcess.bundledRuntime != nil
-                 ? "The backend is inside the app. Launch with --mock to preview the app without it."
+                 ? "If it keeps happening, restarting the Mac or downloading Luftbro again can help."
                  : "Backend folder: \(BackendProcess.backendDirectory.path) (override with LUFTBRO_BACKEND_DIR). Launch with --mock to preview the app without it.")
                 .font(.caption).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

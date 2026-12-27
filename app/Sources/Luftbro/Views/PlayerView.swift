@@ -57,7 +57,7 @@ struct PlayingRemote: View {
             // so pressing Play or Stop doesn't move the library.
             Group {
                 if model.phase == .failed {
-                    FailureCard()
+                    FailureLine()
                 } else if model.phase == .finished || model.phase == .stopped {
                     Button("Close Player") { model.playerVisible = false }
                 } else if case .intro = model.activeMarker {
@@ -108,13 +108,14 @@ struct StatusLine: View {
                             .truncationMode(.tail)
                             .help(live?.prep?.why.map { "No fast start: \($0), so the stream is prepared from the start" } ?? "")
                     }
-                case .connecting: Text("Connecting to \(name)…")
+                case .connecting:
+                    Text(model.reconnecting ? "Lost \(name). Reconnecting…" : "Connecting to \(name)…")
                 case .pairing: Text("Waiting for the pairing code…")
                 case .paused: Text("Paused")
                 case .finished: Text("Finished")
                 case .stopped: Text("Stopped")
                 case .failed:
-                    Text("Failed").foregroundStyle(.red)    // the card below says why
+                    Text("Stopped. Play tries again")       // the line below says why
                 case .playing:
                     if model.prepInProgress { PrepProgress() } else { Text(" ") }
                 case .buffering, .stalled:
@@ -129,35 +130,41 @@ struct StatusLine: View {
     }
 }
 
-/// When playback failed: what went wrong, and the ways forward.
-private struct FailureCard: View {
+/// When playback failed: what went wrong in one line, in the footer slot so
+/// nothing moves. The big button tries again; the rest is under Details.
+private struct FailureLine: View {
     @Environment(AppModel.self) private var model
+    @State private var showDetails = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(model.live?.diagnosis?.headline ?? "Playback failed", systemImage: "xmark.octagon.fill")
-                .font(.headline)
-                .symbolRenderingMode(.multicolor)
-            Text(model.failureReason)
-                .font(.callout)
-                .foregroundStyle(.washSecondary)
-                .lineLimit(2)
-                .textSelection(.enabled)
-                .help(model.failureReason)
-            HStack {
-                Button("Try Again") { model.retryPlayback() }
-                    .buttonStyle(AccentButtonStyle())
-                    .disabled(model.startingPlayback)
-                Button("Show Diagnostics") { model.showDiagnostics(.overview) }
-                Spacer()
-                Button("Done") { model.playerVisible = false }
-                    .buttonStyle(.borderless)
+        HStack(spacing: 10) {
+            Label { Text(model.failureHeadline).lineLimit(1).truncationMode(.tail) } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             }
+            .help(model.failureHeadline)
+            Spacer(minLength: 4)
+            Button("Details") { showDetails.toggle() }
+                .buttonStyle(.borderless)
+                .fixedSize()
+                .popover(isPresented: $showDetails, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(model.failureHeadline).font(.headline)
+                        Text(model.failureReason)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                        Button("Show Diagnostics") { showDetails = false; model.showDiagnostics(.overview) }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(14)
+                    .frame(width: 360, alignment: .leading)
+                }
+            Button("Close") { model.playerVisible = false }
+                .buttonStyle(.borderless)
+                .fixedSize()
+                .help("Back to the file, ready to play (Esc)")
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.red.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.red.opacity(0.3)))
+        .font(.callout)
     }
 }
 
@@ -209,18 +216,19 @@ private struct Transport: View {
         let starting = model.isStarting
         let failed = model.phase == .failed
         let canSkip = model.canControl && !starting
-        // Symmetric: Stop and TV volume, small, at the two ends.
+        // Symmetric: Stop and the volume at the two ends, equally wide.
         HStack(spacing: 22) {
             Button { model.stop() } label: { Image(systemName: "stop.fill") }
                 .buttonStyle(RoundButtonStyle(size: 34))
-                .help("Stop (⌘.)")
+                .help("Stop, and keep the place for Resume (⌘.)")
                 .accessibilityLabel("Stop")
                 .disabled(!model.canControl)
                 .opacity(model.canControl ? 1 : 0.5)
                 .keyFocus(.stop, radius: 17) { if model.canControl { model.stop() } }
+                .frame(width: VolumeRocker.width)
             Button { model.skip(-10) } label: { Image(systemName: "gobackward.10") }
                 .buttonStyle(RoundButtonStyle(size: 56))
-                .help("Back 10 seconds (←)")
+                .help("Back 10 seconds (←), 30 with ⌘←")
                 .accessibilityLabel("Back 10 seconds")
                 .disabled(!canSkip)
                 .opacity(canSkip ? 1 : 0.5)
@@ -255,63 +263,76 @@ private struct Transport: View {
             }
             Button { model.skip(30) } label: { Image(systemName: "goforward.30") }
                 .buttonStyle(RoundButtonStyle(size: 56))
-                .help("Forward 30 seconds (⌘→)")
+                .help("Forward 30 seconds (⌘→), 10 with →")
                 .accessibilityLabel("Forward 30 seconds")
                 .disabled(!canSkip)
                 .opacity(canSkip ? 1 : 0.5)
                 .keyFocus(.forward, radius: 28) { if canSkip { model.skip(30) } }
-            VolumeButton()
+            VolumeRocker()
         }
     }
 }
 
-/// TV volume: − / + in a small popover (also ⌘↑ / ⌘↓). On This Mac the
-/// player's own volume: mute and a slider (also ⌘↑ / ⌘↓ and M).
-private struct VolumeButton: View {
+/// Louder and quieter, one step a click, repeating while held: the TV's
+/// volume, or on This Mac the player's own (also ⌘↑ / ⌘↓).
+private struct VolumeRocker: View {
     @Environment(AppModel.self) private var model
-    @State private var open = false
+    static let width: CGFloat = 40
 
     var body: some View {
-        let thisMac = model.playsOnThisMac
-        let hasVolume = model.playsOnAppleTV || thisMac
-        let usable = model.canControl && hasVolume
         // On a simulated device it stays clickable but dimmed: a click says
         // why (the same hint as ⌘↑ / ⌘↓) instead of doing nothing.
-        Button {
-            if hasVolume { open.toggle() } else { model.changeTVVolume(up: true) }
-        } label: {
-            Image(systemName: thisMac ? model.localPlayer.adjustments.volumeSymbol : "speaker.wave.2.fill")
-                .contentTransition(.symbolEffect(.replace))
+        let usable = model.canControl && (model.playsOnAppleTV || model.playsOnThisMac)
+        VStack(spacing: 0) {
+            half(up: true, symbol: "plus")
+                .keyFocus(.volumeUp, radius: 12) { model.changeTVVolume(up: true) }
+            half(up: false, symbol: "minus")
+                .keyFocus(.volumeDown, radius: 12) { model.changeTVVolume(up: false) }
         }
-            .buttonStyle(RoundButtonStyle(size: 34))
-            .help(thisMac ? "Volume (⌘↑ / ⌘↓, M mutes)" : model.playsOnAppleTV ? "TV volume (⌘↑ / ⌘↓)" : "No volume on a simulated device")
-            .accessibilityLabel(thisMac ? "Volume" : "TV volume")
-            .disabled(!model.canControl)
-            .opacity(usable ? 1 : 0.5)
-            .keyFocus(.volume, radius: 17) {
-                guard model.canControl else { return }
-                if hasVolume { open.toggle() } else { model.changeTVVolume(up: true) }
-            }
-            .popover(isPresented: $open, arrowEdge: .bottom) {
-                Group {
-                    if thisMac {
-                        VolumeRow(adjustments: model.localPlayer.adjustments)
-                            .padding(12)
-                            .frame(width: 240)
-                    } else {
-                        HStack(spacing: 12) {
-                            Button { model.changeTVVolume(up: false) } label: { Image(systemName: "speaker.minus.fill") }
-                                .buttonStyle(RoundButtonStyle(size: 40))
-                                .accessibilityLabel("Volume down")
-                            Button { model.changeTVVolume(up: true) } label: { Image(systemName: "speaker.plus.fill") }
-                                .buttonStyle(RoundButtonStyle(size: 40))
-                                .accessibilityLabel("Volume up")
-                        }
-                        .padding(12)
-                    }
-                }
-                .environment(model)
-            }
+        .background {
+            let shape = Capsule(style: .continuous)
+            shape.fill(LinearGradient(colors: [Color.primary.opacity(0.12), Color.primary.opacity(0.06)],
+                                      startPoint: .top, endPoint: .bottom))
+                .overlay(shape.strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
+        }
+        .overlay {
+            // Which plus and minus these are.
+            Image(systemName: "speaker.wave.2.fill")
+                .font(.system(size: 9))
+                .foregroundStyle(.washSecondary)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .disabled(!model.canControl)
+        .opacity(usable ? 1 : 0.5)
+    }
+
+    private func half(up: Bool, symbol: String) -> some View {
+        Button { model.changeTVVolume(up: up) } label: { Image(systemName: symbol) }
+            .buttonStyle(RockerHalfStyle(width: Self.width, up: up))
+            .buttonRepeatBehavior(.enabled)
+            .help((model.playsOnThisMac ? "Volume " : "TV volume ") + (up ? "up (⌘↑)" : "down (⌘↓)"))
+            .accessibilityLabel((model.playsOnThisMac ? "Volume " : "TV volume ") + (up ? "up" : "down"))
+    }
+}
+
+private struct RockerHalfStyle: ButtonStyle {
+    let width: CGFloat
+    let up: Bool
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: up ? width / 2 : 0, bottomLeadingRadius: up ? 0 : width / 2,
+                                           bottomTrailingRadius: up ? 0 : width / 2, topTrailingRadius: up ? width / 2 : 0,
+                                           style: .continuous)
+        configuration.label
+            .font(.system(size: 13, weight: .semibold))
+            .frame(width: width, height: 38)
+            // Off the middle, where the speaker is.
+            .offset(y: up ? -4 : 4)
+            .background(shape.fill(Color.primary.opacity(configuration.isPressed ? 0.2 : hovering ? 0.08 : 0)))
+            .contentShape(shape)
+            .onHover { hovering = $0 }
     }
 }
 

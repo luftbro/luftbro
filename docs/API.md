@@ -24,7 +24,7 @@ LUFTBRO_READY {"port": 51234, "token": "b7Qk…"}
 ```
 The backend exits when its stdin is closed (i.e. when the app quits), so the
 app should keep a pipe to the child's stdin open. Backend logs go to stderr.
-`GET /api/health` → `{"ok": true, "version": "1.4", "missing_tools": []}`.
+`GET /api/health` → `{"ok": true, "version": "1.5", "missing_tools": []}`.
 
 ### Only the app may talk to the backend
 
@@ -244,11 +244,15 @@ A history entry:
 
 `GET /api/recent?limit=20` → `{"items": [<history entry>, ...]}` newest first:
 played files and files that were only opened (`position` 0, `audio`/`subtitle`/`device_id` null).
-Up to 50 entries are kept.
+Up to 50 entries are kept. An episode that is `watched` also has `"next"`: the show's next
+episode as in the probe, or `null`.
 
 `POST /api/recent/remove` `{"path": "/path/movie.mkv"}` → `{"ok": true}`, also when there is no
 entry. Deletes the file's entry, and with it the resume point; never the file. A session playing
 the file adds the entry again at its next save.
+
+`POST /api/recent/restore` `{"path": "/path/movie.mkv"}` → `{"ok": true, "restored": true}`
+puts back an entry removed since the backend started (`false`: there was none).
 
 `GET /api/probe` additionally returns `"resume": <history entry> | null` for that file.
 

@@ -231,6 +231,11 @@ class Controller:
         history.remove(Path(path).expanduser())
         return {"ok": True}
 
+    def restore_recent(self, path):
+        if not isinstance(path, str) or not path:
+            raise ApiError("path is required")
+        return {"ok": True, "restored": history.restore(Path(path).expanduser())}
+
     def devices_json(self, refresh, probe_only):
         if refresh or not self.devices.devices:
             self.call(self.devices.scan())
@@ -512,6 +517,7 @@ class ApiHandler(http.server.BaseHTTPRequestHandler):
             "/api/telemetry": lambda: c.set_telemetry_level(body.get("level")),
             "/api/local/report": lambda: c.local_report(body),
             "/api/recent/remove": lambda: c.forget_recent(body.get("path")),
+            "/api/recent/restore": lambda: c.restore_recent(body.get("path")),
         }
         fn = routes.get(urlparse(self.path).path)
         if fn is None:

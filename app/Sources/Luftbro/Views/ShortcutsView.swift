@@ -32,10 +32,9 @@ struct ShortcutsView: View {
             Shortcut(keys: "⌥↑ / ⌥↓ · Home / End", action: "First / last file"),
             Shortcut(keys: "Page Up / Page Down", action: "Five files up / down"),
             Shortcut(keys: "Return", action: "Play the highlighted file, else the one at the top"),
-            Shortcut(keys: "⌫", action: "Remove the highlighted file from Recent (the video stays on the disk)"),
+            Shortcut(keys: "⌫ · ⌘Z", action: "Remove the highlighted file or show from Recent (the videos stay on the disk) · undo"),
             Shortcut(keys: "Esc", action: "Drop the highlight, cancel the next episode, or go back to what plays"),
-            Shortcut(keys: "Tab / ⇧Tab", action: "Move between the TV menu, the buttons, Audio, Subtitles and the library"),
-            Shortcut(keys: "Return · Esc", action: "Use what Tab moved to · back to the library"),
+            Shortcut(keys: "Tab / ⇧Tab", action: "Move between the buttons, menus and the library: Return uses one, Esc goes back"),
         ]),
         Section(title: "This Mac window", items: [
             Shortcut(keys: "Double-click", action: "Full screen (Esc leaves it)"),
@@ -79,6 +78,6 @@ struct ShortcutsView: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: 560, height: 560)
+        .frame(width: 600, height: 720)
     }
 }

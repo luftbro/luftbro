@@ -27,11 +27,14 @@ and when it ends, with 4K, HDR and Re-encode (the video has to be converted)
 where they apply.
 
 The next episode of the show is right under the remote, with a play button.
-*Recent* below it holds the other files you've played or opened, with how far
-you got; it dims while something plays, until the pointer is over it. It shows
-ten; *Show All* lists up to 50. To take a file off the list, right-click it and
-choose *Remove from Recent*, or highlight it with ↑ / ↓ and press ⌫. That also
-forgets where you stopped; the video itself stays on the disk.
+*Recent* below it holds the other films and shows you've played or opened, with
+how far you got; it dims while something plays, until the pointer is over it. A
+show has one row, at the episode where you go on, and what you've watched to the
+end drops out after two weeks. It shows ten rows; *Show All* has the rest, and
+*File → Open Recent* lists single files. To take a row off the list, right-click
+it and choose *Remove from Recent*, or highlight it with ↑ / ↓ and press ⌫. That
+also forgets where you stopped, for a show in every episode; the videos stay on
+the disk. *Undo* beside the heading, or ⌘Z, brings the row back.
 
 Luftbro opens with the last file ready to play, or with the next episode if
 you watched that one to the end.
@@ -48,6 +51,14 @@ why (for instance "Video will be re-encoded"), with the details in a popover.
 
 <br clear="right">
 
+Closing the window doesn't stop a film on the TV. Click Luftbro in the Dock to
+get the window back; its Dock menu has Pause and Stop. With the window closed,
+Luftbro quits when playback stops. Quitting during a film asks first.
+
+If playback stops because of a problem, a line under the tiles says what
+happened, with more under *Details*. The big button tries again from the same
+place.
+
 ## Picking an Apple TV
 
 The TV picked in the menu at the top left is where everything plays,
@@ -56,7 +67,8 @@ another TV in the middle of a film. This Mac is last in the menu and is only
 used when you pick it or there is no TV. If yours isn't listed, use *Scan for TVs*
 (⌘R) in that menu; *No TV found* under the tiles lists what to check.
 
-The first time you play to an Apple TV, it shows a PIN to type into Luftbro.
+The first time you play to an Apple TV, it shows a PIN to type into Luftbro. If
+the PIN is wrong, the TV shows a new one.
 
 TVs with Google Cast built in (LG, Sony, Philips, Android and Google TV) are
 listed too, and need no PIN. They play the same stream, subtitles included.
@@ -94,9 +106,8 @@ The same list is in the app under *Help → Keyboard Shortcuts* (⌘/).
 | ⌥↑ / ⌥↓, Home / End | First / last file |
 | Page Up / Page Down | Five files up / down |
 | Return | Play the highlighted file, else the one at the top |
-| ⌫ | Remove the highlighted file from Recent (the video stays on the disk) |
-| Tab / ⇧Tab | Move between the TV menu, the buttons, Audio, Subtitles and the library |
-| Return · Esc | Use the button or open the menu Tab moved to · back to the library |
+| ⌫ · ⌘Z | Remove the highlighted file or show from Recent (the videos stay on the disk) · undo |
+| Tab / ⇧Tab | Move between the buttons, menus and the library: Return uses one, Esc goes back |
 
 ### This Mac window
 
@@ -150,8 +161,7 @@ later in half-second steps, in one pick, or use H / J. Each file keeps its
 delay (and stretch, below) across launches.
 
 **Fix timing** on the Subtitles tile does it for you (*Fix Subtitle Timing* in the
-Subtitles menu and the Playback
-menu), which helps when the subtitle file was made for another release of the
+menu it opens and in the menu bar's Subtitles menu), which helps when the subtitle file was made for another release of the
 film (a longer studio logo, a cut intro, another frame rate). Luftbro listens
 to a few minutes of the audio and moves the subtitles to where the speech is. A
 line above or under the tiles says what it found, for example "Subtitles moved
@@ -165,10 +175,9 @@ Luftbro isn't sure, or the subtitles are for another cut of the film, it leaves
 them as they were and says so.
 
 No subtitles, or not in your language? **Find online** on the Subtitles tile
-(when the file has none), or *Find Subtitles Online…* in the Subtitles menu and
-the Playback menu, searches [OpenSubtitles.com](https://opensubtitles.com). It
+(when the file has none), or *Find Subtitles Online…* in the same menus, searches [OpenSubtitles.com](https://opensubtitles.com). It
 needs your own free account there, which allows 20 downloads a day. Sign in with
-the username, not the email address. The best fit for
+the username, not the email address, there or in Settings. The best fit for
 your file comes first, and subtitles marked "Same release as yours" usually fit
 as they are. If they come early or late, click *Fix timing*. The file
 is saved next to the video, or in Luftbro's own folder when that isn't
@@ -187,7 +196,8 @@ you left part-way keeps the subtitles it had.
 ## Sleep timer
 
 It's under the tiles while playing, or in *Playback → Sleep Timer*. Playback
-stops after 15 minutes to 2 hours, and Resume picks up from there.
+stops at the end of the episode or film, or after 15 minutes to 2 hours, and
+Resume picks up from there.
 
 ## Darken Mac screen
 
@@ -204,7 +214,7 @@ Play after a pause, or leave the Mac alone for 15 seconds with Luftbro in
 front, and the screen goes dark again, with the same notice first.
 
 The **Darken Mac screen** switch beside the sleep timer (ⓘ explains it) turns
-this on and off, as does *Playback → Darken Mac Screen While Playing on a TV*
+this on and off, as does *TV → Darken Mac Screen While Playing on a TV*
 (⇧⌘D), and during a film the choice acts at once. Settings has the same
 switch. Switched off, the screen dims and turns off as your Mac's own settings
 say (System Settings → Lock Screen). On This Mac the film is on the screen, so
@@ -219,9 +229,9 @@ the screen comes back on its own.
 
 ## Volume, media keys and the Touch Bar
 
-⌘↑ / ⌘↓ change the TV's volume. That goes through the Apple TV, so it must be
++ and − beside the playback buttons, or ⌘↑ / ⌘↓, change the TV's volume. That goes through the Apple TV, so it must be
 set up to control your TV's volume (Apple TV Settings → Remotes and Devices →
-Volume Control). A Cast TV sets its own volume. *Playback → Mac Volume Keys
+Volume Control). A Cast TV sets its own volume. *TV → Mac Volume Keys
 Control the TV* makes the Mac's own volume keys do it while Luftbro is in
 front; this needs the Accessibility permission.
 
@@ -265,12 +275,12 @@ It records all the time, so you can open it after something went wrong.
 The downloaded app checks GitHub for a newer release once a day. When there is
 one, a line above Recent says so. Luftbro only offers a release signed with
 its maintainer's key, which isn't kept on GitHub. **Install** downloads it,
-checks it against the signed checksum, quits Luftbro, replaces it and opens
+checks it against the signed checksum, quits Luftbro (during a film it asks first), replaces it and opens
 the new one.
 Nothing installs without that click. **Luftbro → Check for Updates…** checks
 right away. For this to work Luftbro has to be in a folder it can write to,
 like Applications. macOS may ask once whether Luftbro may modify apps; allow it.
 
-Settings has three switches: *Darken the Mac's screen while playing on a TV*
-(on unless you turn it off), the daily update check, and *Show Diagnostics
-automatically when playback fails* (off unless you turn it on).
+Settings has the next episode, the darkened screen, the Mac's volume keys, your
+OpenSubtitles account, the daily update check, and *Show Diagnostics when
+playback fails* (off unless you turn it on).

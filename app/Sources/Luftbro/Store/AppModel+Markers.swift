@@ -110,12 +110,14 @@ extension AppModel {
     }
 
     /// Esc with the library's keys: drops the highlight, else the countdown to
-    /// the next episode, else goes back from another file to what plays.
+    /// the next episode, else goes back from another file to what plays, or leaves a failed film.
     func stepBack() -> Bool {
         if libraryCursor != nil {
             libraryCursor = nil
         } else if showsPlayer, showUpNextCard, !goingToNext {
             dismissUpNext()
+        } else if showsPlayer, phase == .failed {
+            playerVisible = false
         } else if !showsPlayer, nowPlayingPath != nil {
             playerVisible = true
         } else {

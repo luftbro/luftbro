@@ -53,7 +53,7 @@ highlight, else the Up Next countdown, else goes back to what plays. Play
 pressed while a file is being read starts that file, once read. Space pauses what plays,
 always; with nothing playing it does what Return does. TV volume is
 ⌘↑ / ⌘↓ (as in Music; one step per 0.15 s while held), listed in the
-Playback menu with the library moves. Return only acts when there is a file to
+TV menu. Return only acts when there is a file to
 play (else it stays with the default button, e.g. Choose File…). Space works in
 the main and This Mac windows only, and leaves text fields, tables and a button
 focused with Full Keyboard Access alone; ⌘ + arrows in a text field edit the
@@ -173,6 +173,15 @@ said, and a backend that stops by itself is started again unless that happened
 in the last minute. Each failure is logged (`com.luftbro.app`, category
 `backend`, in Console).
 
+**Window closed**: the film goes on (`AppDelegate`); the Dock icon opens the
+window again and its menu has Pause and Stop. When playback ends with the
+window closed the app quits. Quit and an update's Install ask first while
+something plays, except when the Mac logs out or shuts down.
+
+**When playback fails** the footer slot says why in one line (`FailureLine`,
+the raw error under Details), so nothing moves, and the big button tries
+again. A file that can't be opened leaves the loaded one in place.
+
 **Remote, ready** (`ReadyRemote`, a file loaded, nothing plays until Play):
 the same layout (the TV picker is in the toolbar), the filmstrip has the playhead at the resume point ("Stopped at 27:10 ·
 yesterday"); a click there only moves the start ("Starts at 41:10", Undo, "Play from 41:10"), one primary **Resume 27:10** (or **Play** / **Pair & Play**) with
@@ -196,14 +205,18 @@ through `FadingImage`), and the tile never changes size.
 **Library** (`LibraryPanel`, titled *Recent*): one list (from
 `GET /api/recent`: played and merely opened files; 10 rows, up to 50 after a
 quiet "Show All (N)" row under them, collapsed at launch; what plays keeps its
-row past the tenth). Rows: poster (the file's
+row past the tenth). A show has one row, at the episode played last or the one
+after it (`next` in the answer), and none while the film at the top belongs to
+it; a row watched to the end drops out after two weeks. The history keeps every
+entry. Rows: poster (the file's
 chosen picture, else a frame from a watched part; only if thumbnails already
 exist — `thumbs?make=0`; the stack is lazy, so only rows near the screen ask), show + "S1 · E2" and the episode's title, or cleaned
 title, "Watched" / progress + time left / "Not started". Click loads the file
 into the ready view; **double-click plays it** at its resume point on the TV
 picked in the toolbar; context menu: Resume/Play, Start Over, Show in Finder, Remove from Recent (also
 ⌫ on the selected row), which deletes the history entry and its resume point,
-never the video. Not offered for what plays. A removed file that is loaded
+never the video; for a show, those of all its episodes. ⌘Z, or Undo beside the
+heading for 8 s, restores them. Not offered for what plays. A removed file that is loaded
 stays loaded without the resume offer, and ↑ / ↓ go on from where its row was;
 while something plays the highlight moves to the next row. A removed file is
 not suggested again until the next launch or until it is opened.

@@ -217,6 +217,8 @@ struct HistoryEntry: Decodable, Identifiable, Equatable {
     var subtitleDelay: Double? = nil
     var subtitleScale: Double? = nil
     var nameInfo: NameInfo? = nil
+    /// Watched to the end: the show's next episode.
+    var next: NextEpisode? = nil
 
     var id: String { path }
     var displayName: String { name ?? (path as NSString).lastPathComponent }

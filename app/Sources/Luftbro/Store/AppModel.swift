@@ -100,6 +100,12 @@ final class AppModel {
     /// Removed since launch and not opened again: never suggested.
     var removedRecents: Set<String> = []
     @ObservationIgnored var recentsRemovals = 0
+    var lastRemoval: Removal?
+    /// "Undo" stands beside the Recent heading.
+    var undoOffered = false
+    @ObservationIgnored var undoTask: Task<Void, Never>?
+    /// Removals and their undoing, one after the other.
+    @ObservationIgnored var recentsTask: Task<Void, Never>?
     /// Set when the selected file can be resumed (from probe `resume` or Recents).
     var resumeEntry: HistoryEntry?
     /// Where Play starts the loaded file, picked on the ready screen's timeline.
@@ -460,10 +466,11 @@ final class AppModel {
             pendingDeviceID = nil
         }
         if goingToNext, ph.isActive, r.session?.file?.path == nextPath { nextUntil = .distantPast }
+        if ph == .playing { playedSessionID = r.session?.id }
         if ph != lastPhase {
             if ph == .failed, let path = r.session?.file?.path {
                 lastFailure = LastFailure(path: path, position: r.playback?.position ?? r.session?.startPosition,
-                                          message: failureReason)
+                                          message: failureHeadline)
             }
             if lastPhase.isActive && (ph == .stopped || ph == .finished) && !switchingTracks && !goingToNext {
                 let file = r.session?.file
@@ -488,10 +495,12 @@ final class AppModel {
                 Task {
                     await refreshResumeAfterPlayback()
                     if let next { await openNext(next, carrying: choices, autoplay: false) }
+                    AppDelegate.quitIfClosed()
                 }
             }
             // A failed session saved its position too: Recents and the offer follow.
             if ph == .failed {
+                setSleepTimer(minutes: nil)
                 endDarkScreen()
                 Task { await refreshResumeAfterPlayback() }
             }
@@ -517,6 +526,10 @@ final class AppModel {
         }
         lastHealth = h
     }
+
+    /// The session that has shown a picture: connecting again means the TV was lost.
+    @ObservationIgnored private var playedSessionID: String?
+    var reconnecting: Bool { phase == .connecting && live?.session?.id != nil && live?.session?.id == playedSessionID }
 
     /// Overall health shown by the player's indicator.
     var streamHealth: Health {
@@ -707,12 +720,30 @@ final class AppModel {
                 play(startPosition: readyPosition)
             }
         } catch {
+            guard seq == openSeq, !restoring else { return }
+            let name = (path as NSString).lastPathComponent
+            let why = await Self.whyUnreadable(path, error: error)
             guard seq == openSeq else { return }
-            probe = nil
-            if !restoring {
-                probeError = "Could not read “\((path as NSString).lastPathComponent)”: \(error.localizedDescription)"
+            // Another file is loaded or plays: it stays, and this is said over it.
+            if probe != nil || nowPlayingPath != nil {
+                alert = AlertInfo(title: "Couldn’t Open “\(name)”", message: why)
+                if nowPlayingPath != nil { playerVisible = true }
+            } else {
+                probeError = "Couldn’t open “\(name)”. \(why)"
             }
         }
+    }
+
+    /// Why a file can't be opened, for people; the backend's words go to Console.
+    private static func whyUnreadable(_ path: String, error: Error) async -> String {
+        let text = error.localizedDescription
+        backendLog.error("Couldn’t read \(path, privacy: .private): \(text, privacy: .private)")
+        if (error as? URLError)?.code == .timedOut { return "Its disk or server isn’t answering." }
+        if text.contains("no such file") { return "It may have been moved or deleted, or its disk isn’t connected." }
+        if text.contains("no video stream") { return "There is no picture in it." }
+        if text.contains("no audio stream") { return "There is no sound in it." }
+        if await !exists(path) { return "It may have been moved or deleted, or its disk isn’t connected." }
+        return "It may be damaged, or not a video."
     }
 
     @ObservationIgnored private var openSeq = 0
@@ -915,25 +946,29 @@ final class AppModel {
         }
     }
 
-    func startPairing(deviceID: String) {
+    /// - after: what went wrong with the code before, said while the TV shows a new one.
+    func startPairing(deviceID: String, after problem: String? = nil) {
         pairingDeviceID = deviceID
-        pairingError = nil
+        pairingError = problem
         pairingAwaitingPin = false
         pairingBusy = true
         Task {
             defer { pairingBusy = false }
             do {
                 let r = try await backend.pair(deviceID: deviceID)
+                guard pairingDeviceID == deviceID else { return }
                 if r.ok == false {
-                    pairingError = r.error ?? "Pairing could not be started."
+                    pairingError = Self.pairingDidNotStart
                 } else {
                     pairingAwaitingPin = true
                 }
             } catch {
-                pairingError = error.localizedDescription
+                if pairingDeviceID == deviceID { pairingError = Self.pairingDidNotStart }
             }
         }
     }
+
+    private static let pairingDidNotStart = "The TV didn’t show a code. Is it on?"
 
     func submitPin(_ pin: String) {
         pairingBusy = true
@@ -950,11 +985,12 @@ final class AppModel {
                     if let id, let i = devices.firstIndex(where: { $0.id == id }) { devices[i].paired = true }
                     if playAfterPairing { playAfterPairing = false; play(startPosition: pendingStartPosition) }
                     if let target = switchAfterPairing { switchAfterPairing = nil; switchDevice(target) }
-                } else {
-                    pairingError = r.error ?? "Pairing failed."
+                } else if let id = pairingDeviceID {
+                    // A code works once: the TV has to show another.
+                    startPairing(deviceID: id, after: "That code didn’t work. Enter the new one.")
                 }
             } catch {
-                pairingError = error.localizedDescription
+                if let id = pairingDeviceID { startPairing(deviceID: id, after: "That code didn’t work. Enter the new one.") }
             }
         }
     }
@@ -981,7 +1017,12 @@ final class AppModel {
     }
     var lastFailure: LastFailure?
 
-    /// The raw reason the session failed, for the failure card.
+    /// What went wrong, in a line.
+    var failureHeadline: String {
+        live?.diagnosis?.headline ?? "Playback stopped because of a problem"
+    }
+
+    /// The raw reason the session failed, under Details.
     var failureReason: String {
         let l = live
         return l?.session?.error ?? l?.playback?.error ?? l?.prep?.error ?? l?.diagnosis?.headline ?? "unknown error"
@@ -1336,7 +1377,13 @@ final class AppModel {
         showVolumeHint(up ? "TV volume ▲" : "TV volume ▼")
         Task {
             let r = try? await backend.control(ControlRequest(action: "volume", step: up ? "up" : "down"))
-            if r?.ok != true { showVolumeHint(r?.error.map { "No TV volume: \($0)" } ?? "No TV volume") }
+            guard r?.ok == true else {
+                showVolumeHint("This TV’s volume can’t be changed from here")
+                return
+            }
+            // TVs that tell how loud they are.
+            await pollOnce()
+            if let level = live?.session?.volume?.level { showVolumeHint("TV volume \(Int(level.rounded()))") }
         }
     }
 
@@ -1396,6 +1443,8 @@ final class AppModel {
 
     /// Sleep timer (AppModel+Sleep.swift): playback stops at this time.
     var sleepAt: Date?
+    /// Stops when this film or episode ends: the next one doesn't start.
+    var sleepAtEnd = false
     @ObservationIgnored var sleepTask: Task<Void, Never>?
     /// Dark screen (AppModel+DarkScreen.swift): the pending darkening, and
     /// the playback it was offered for (once each time something is played).
@@ -1456,6 +1505,13 @@ final class AppModel {
     var nowPlayingPath: String? {
         guard hasSession, phase.isActive else { return nil }
         return live?.session?.file?.path
+    }
+
+    /// The title of what plays, also between two episodes; nil when nothing does.
+    var playingTitle: String? {
+        guard nowPlayingPath != nil || goingToNext else { return nil }
+        guard let file = live?.session?.file, let name = file.name else { return "the film" }
+        return Fmt.name(name, file.nameInfo).title
     }
 
     /// The file at the top of the window: what plays, or the one ready to play.
@@ -1592,6 +1648,8 @@ final class AppModel {
     /// "Play Now" on the Up Next card: same TV, matching audio and subtitles.
     func playNext() {
         guard let next = upNext else { return }
+        // "At the end of this episode" ends with the episode.
+        if sleepAtEnd { setSleepTimer(minutes: nil) }
         goToNext(next)
     }
 

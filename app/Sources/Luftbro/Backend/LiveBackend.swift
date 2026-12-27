@@ -100,6 +100,10 @@ final class LiveBackend: Backend {
         try await post("/api/recent/remove", body: RemoveRecentRequest(path: path), timeout: 10)
     }
 
+    func restoreRecent(path: String) async throws -> OKResponse {
+        try await post("/api/recent/restore", body: RemoveRecentRequest(path: path), timeout: 10)
+    }
+
     func devices(_ query: DeviceQuery) async throws -> DevicesResponse {
         switch query {
         case .cached: return try await get("/api/devices", timeout: 30)

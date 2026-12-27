@@ -973,7 +973,7 @@ struct EmptyDropView: View {
             .transition(.opacity)
             Text("Drop a video or press ⌘O")
                 .font(.title3.weight(.semibold))
-            Text("It plays on your TV. The files you’ve played are listed below.")
+            Text("It plays on your TV.")
                 .multilineTextAlignment(.center)
                 .font(.callout)
                 .foregroundStyle(.washSecondary)

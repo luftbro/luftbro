@@ -16,9 +16,8 @@ struct PinSheet: View {
             VStack(spacing: 6) {
                 Text("Pair with \(device?.displayName ?? "Apple TV")")
                     .font(.title2.weight(.semibold))
-                Text(model.pairingAwaitingPin
-                     ? "Enter the 4-digit code shown on your TV."
-                     : "Asking the Apple TV to show a code…")
+                Text(model.pairingAwaitingPin ? "Enter the 4-digit code shown on your TV."
+                     : model.pairingBusy ? "Asking the TV to show a code…" : "No code to enter yet.")
                     .foregroundStyle(.secondary)
             }
 
@@ -38,7 +37,7 @@ struct PinSheet: View {
             Group {
                 if let err = model.pairingError {
                     Label(err, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.orange)
                 } else if model.pairingBusy {
                     ProgressView().controlSize(.small)
                 } else {
@@ -53,15 +52,23 @@ struct PinSheet: View {
                 Button("Cancel", role: .cancel) { model.cancelPairing() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Pair", action: submit)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(pin.count != 4 || model.pairingBusy || !model.pairingAwaitingPin)
+                if !model.pairingAwaitingPin && !model.pairingBusy, let id = model.pairingDeviceID {
+                    Button("Try Again") { model.startPairing(deviceID: id) }
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Pair", action: submit)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(pin.count != 4 || model.pairingBusy || !model.pairingAwaitingPin)
+                }
             }
         }
         .padding(24)
         .frame(width: 380)
         .onAppear { focused = true }
-        .onChange(of: model.pairingAwaitingPin) { _, v in if v { focused = true } }
+        .onChange(of: model.pairingAwaitingPin) { _, v in
+            pin = ""                    // a new code each time
+            if v { focused = true }
+        }
     }
 
     private func submit() {

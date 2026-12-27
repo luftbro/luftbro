@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import names
+from . import episodes, names
 from .config import config_dir, write_private_json
 
 MAX_ENTRIES = 50
@@ -21,6 +21,7 @@ WATCHED_FRACTION = 0.95     # past this, the file counts as watched
 MIN_RESUME_S = 30           # don't offer to resume a few seconds in
 
 _lock = threading.Lock()
+_removed = {}               # entries taken out since the start, for restore()
 
 
 def _history_file():
@@ -163,7 +164,11 @@ def recent(limit=20):
         if len(out) >= limit:
             break
         if _valid(e):
-            out.append(_with_derived(e))
+            e = _with_derived(e)
+            # Where a show goes on after an episode watched to the end.
+            if e.get("watched") and e["name_info"]["kind"] == "episode":
+                e["next"] = episodes.next_episode(e["path"])
+            out.append(e)
     return out
 
 
@@ -179,7 +184,21 @@ def remove(path):
         data = _followed()
         found = [k for k in keys if k in data]
         for k in found:
-            del data[k]
+            _removed[k] = data.pop(k)
+        if found:
+            _save(data)
+    return bool(found)
+
+
+def restore(path):
+    """Undo remove(): the entry as it was. One recorded since then wins.
+    True if there was one to put back."""
+    given = Path(path)
+    with _lock:
+        data = _followed()
+        found = [k for k in {str(given), str(given.resolve())} if k in _removed]
+        for k in found:
+            data.setdefault(k, _removed.pop(k))
         if found:
             _save(data)
     return bool(found)

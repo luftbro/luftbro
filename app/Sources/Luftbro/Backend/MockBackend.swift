@@ -121,11 +121,35 @@ final class MockBackend: Backend {
     func shutdown() {}
 
     func recent(limit: Int) async throws -> RecentResponse {
-        RecentResponse(items: Array(history.sorted { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }.prefix(limit)))
+        let items = history.sorted { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }.prefix(limit).map { e in
+            var e = e
+            e.nameInfo = e.nameInfo ?? Self.nameInfo(e.path)
+            if e.watched == true { e.next = Self.nextEpisode(after: e.path) }
+            return e
+        }
+        return RecentResponse(items: items)
     }
 
+    /// "Night.Train.S01E03…" as the backend parses it; nil for anything else.
+    private static func nameInfo(_ path: String) -> NameInfo? {
+        let name = (path as NSString).lastPathComponent
+        guard let r = name.range(of: "S(\\d{2})E(\\d{2})", options: .regularExpression),
+              let season = Int(name[r].dropFirst().prefix(2)), let episode = Int(name[r].suffix(2)) else { return nil }
+        let show = name[..<r.lowerBound].replacingOccurrences(of: ".", with: " ").trimmingCharacters(in: .whitespaces)
+        return NameInfo(title: "\(show) S\(season) · E\(episode)", show: show, season: season, episode: episode,
+                        kind: "episode")
+    }
+
+    private var removed: [String: HistoryEntry] = [:]
+
     func removeRecent(path: String) async throws -> OKResponse {
+        removed[path] = history.first { $0.path == path }
         history.removeAll { $0.path == path }
+        return OKResponse(ok: true)
+    }
+
+    func restoreRecent(path: String) async throws -> OKResponse {
+        if let e = removed.removeValue(forKey: path), !history.contains(where: { $0.path == path }) { history.append(e) }
         return OKResponse(ok: true)
     }
 
@@ -148,6 +172,7 @@ final class MockBackend: Backend {
     func peek(path: String) async throws -> ProbeResult { try await probe(path: path) }
 
     func probe(path: String) async throws -> ProbeResult {
+        if path.contains("Missing") { throw BackendError.transport("no such file: \(path)") }
         var p = try await probeFile(path: path)
         if path.contains("Deep.Water") || path.contains("Deep Water") { p.subtitles = [] }     // a film without subtitles
         p.subtitles = (p.subtitles ?? []) + (downloadedSubtitles[path] ?? [])
@@ -317,8 +342,9 @@ final class MockBackend: Backend {
         guard let p = pairing, let id = p.deviceId, let i = devices.firstIndex(where: { $0.id == id }) else {
             return OKResponse(ok: false, error: "No pairing in progress")
         }
-        guard pin.count == 4, pin.allSatisfy(\.isNumber) else {
-            pairing?.error = "Wrong PIN, try again"
+        // 0000 is the wrong code; as on a real TV that ends the attempt.
+        guard pin.count == 4, pin.allSatisfy(\.isNumber), pin != "0000" else {
+            pairing = nil
             log("warn", "airplay", "Pairing failed: wrong PIN")
             return OKResponse(ok: false, error: "Wrong PIN, try again")
         }

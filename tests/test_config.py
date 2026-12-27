@@ -114,6 +114,33 @@ class StateFilesTest(TempDirMixin, unittest.TestCase):
         self.assertTrue(history.remove(b))
         self.assertEqual(json.loads((self.dir / "history.json").read_text()), {})
 
+    def test_history_restore(self):
+        from luftbro import history
+        save = dict(duration=1000, audio=1, subtitle=0, device_id="X")
+        a = self.dir / "a.mkv"
+        a.write_bytes(b"x")
+        self.assertFalse(history.restore(a))                    # nothing was removed
+        history.record(a, position=100, **save)
+        history.remove(a)
+        self.assertEqual(history.recent(), [])
+        self.assertTrue(history.restore(a))
+        self.assertEqual(history.recent()[0]["resume_position"], 100)
+        # What was saved after the removal is newer than what was removed.
+        history.remove(a)
+        history.record(a, position=500, **save)
+        history.restore(a)
+        self.assertEqual(history.recent()[0]["resume_position"], 500)
+
+    def test_recent_says_where_a_show_goes_on(self):
+        from luftbro import history
+        names = [f"Night.Train.S01E0{n}.mkv" for n in (1, 2)]
+        for n in names:
+            (self.dir / n).write_bytes(b"x")
+            history.record(self.dir / n, position=1000, duration=1000, audio=1, subtitle=0, device_id="X")
+        by_name = {e["name"]: e for e in history.recent()}
+        self.assertEqual(by_name[names[0]]["next"]["name"], names[1])
+        self.assertIsNone(by_name[names[1]]["next"])            # the last one there is
+
     def test_pyatv_credentials_are_private_after_every_save(self):
         import asyncio
         from luftbro.airplay import PrivateFileStorage

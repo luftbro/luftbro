@@ -39,16 +39,26 @@ struct LuftbroApp: App {
 
 struct AppCommands: Commands {
     let model: AppModel
+
+    init(model: AppModel) { self.model = model }
+
     @AppStorage(AppModel.darkScreenKey) private var darkScreen = true
     @AppStorage(AppModel.autoNextKey) private var autoNext = true
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        let _ = AppDelegate.openMain = { [openWindow] in openWindow(id: "main") }
         CommandGroup(replacing: .help) {
+            Button("Luftbro Guide") { NSWorkspace.shared.open(About.source.appendingPathComponent("blob/main/docs/using.md")) }
             Button("Keyboard Shortcuts") { openWindow(id: "shortcuts") }
-                .keyboardShortcut("/", modifiers: .command)
+                // As typed on every keyboard: macOS would move it to another key where / needs Shift.
+                .keyboardShortcut(KeyboardShortcut("/", modifiers: .command, localization: .custom))
+            Divider()
+            Button("What’s New") { NSWorkspace.shared.open(Updater.releasesPage) }
+            Button("Report a Problem…") { NSWorkspace.shared.open(About.issues) }
         }
-        CommandGroup(after: .appInfo) {
+        CommandGroup(replacing: .appInfo) {
+            Button("About Luftbro") { About.show() }
             Button("Check for Updates…") { Task { await Updater.shared.checkFromMenu() } }
         }
         CommandGroup(replacing: .appTermination) {
@@ -58,8 +68,21 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open…") { model.presentOpenPanel() }
                 .keyboardShortcut("o")
+            Menu("Open Recent") {
+                ForEach(model.recents.prefix(15)) { e in
+                    Button(Fmt.name(e.displayName, e.nameInfo).title) { AppDelegate.open(e.path) }
+                }
+            }
+            .disabled(model.recents.isEmpty)
+        }
+        CommandGroup(after: .undoRedo) {
+            // ⌫ and ⌘Z are handled by the key monitor, which leaves them to text fields.
+            Button("Undo Remove from Recent (⌘Z)") { model.undoRemoveFromRecents() }
+                .disabled(model.lastRemoval == nil)
         }
         CommandGroup(after: .pasteboard) {
+            Button("Remove from Recent (⌫)") { model.removableLibrarySelection.map(model.removeFromRecents) }
+                .disabled(!model.libraryHasKeyFocus || model.removableLibrarySelection == nil)
             Divider()
             Button("Copy Diagnostics Report") { AppModel.copyToPasteboard(model.diagnosticsReport()) }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
@@ -103,58 +126,46 @@ struct AppCommands: Commands {
                 .keyboardShortcut(.leftArrow, modifiers: .command)
                 .disabled(!model.canControl || !model.skipKeysApply)
             Divider()
-            // ⌘↑ / ⌘↓, as in Music: plain ↑ / ↓ move through the library.
-            // On This Mac: the player's own volume.
-            Button(model.playsOnThisMac ? "Volume Up" : "TV Volume Up") { model.changeTVVolume(up: true) }
-                .keyboardShortcut(.upArrow, modifiers: .command)
-                .disabled(!model.canControl)
-            Button(model.playsOnThisMac ? "Volume Down" : "TV Volume Down") { model.changeTVVolume(up: false) }
-                .keyboardShortcut(.downArrow, modifiers: .command)
-                .disabled(!model.canControl)
-            // Plain keys (M, H / J, the arrows) are handled by the key monitor,
-            // which steps aside for text fields; as menu shortcuts they'd take
-            // those keys from a text field. Listed here with the key, so they
-            // can be found.
-            Button(model.playsOnThisMac && model.localPlayer.adjustments.muted ? "Unmute (M)" : "Mute (M)") {
-                model.toggleThisMacMute()
-            }
-                .disabled(!model.muteKeyApplies)
-            // Plain H / J as in VLC on the Mac; the key monitor handles them
-            // (not in text fields), listed here so they can be found.
-            Button("Subtitles Earlier (H)") { model.nudgeSubtitleDelay(by: -AppModel.subtitleDelayStep) }
-                .disabled(!model.subtitleDelayKeysApply)
-            Button("Subtitles Later (J)") { model.nudgeSubtitleDelay(by: AppModel.subtitleDelayStep) }
-                .disabled(!model.subtitleDelayKeysApply)
-            Button(SubtitleMenuContent.fixTimingTitle(working: model.subtitleSyncWorking)) { model.syncSubtitlesAutomatically() }
-                .disabled(!model.subtitleSyncMenuApplies)
-            if model.subtitleSearchOffered {
-                Button("Find Subtitles Online…") { model.findSubtitlesOnline() }
-                    .disabled(!model.canSearchSubtitles)
-            }
-            Divider()
             Menu("Sleep Timer") { SleepTimerItems().environment(model) }
                 .disabled(!model.canControl)
             Toggle("Play Next Episode Automatically", isOn: Binding(
                 get: { autoNext }, set: { autoNext = $0; model.autoNextChanged($0) }))
+        }
+        CommandMenu("Subtitles") {
+            // Plain H / J as in VLC on the Mac; the key monitor handles them
+            // (not in text fields), listed here so they can be found.
+            Button("Earlier (H)") { model.nudgeSubtitleDelay(by: -AppModel.subtitleDelayStep) }
+                .disabled(!model.subtitleDelayKeysApply)
+            Button("Later (J)") { model.nudgeSubtitleDelay(by: AppModel.subtitleDelayStep) }
+                .disabled(!model.subtitleDelayKeysApply)
+            Button(SubtitleMenuContent.fixTimingTitle(working: model.subtitleSyncWorking)) { model.syncSubtitlesAutomatically() }
+                .disabled(!model.subtitleSyncMenuApplies)
+            if model.subtitleSearchOffered {
+                Divider()
+                Button("Find Subtitles Online…") { model.findSubtitlesOnline() }
+                    .disabled(!model.canSearchSubtitles)
+            }
+        }
+        CommandMenu("TV") {
+            // ⌘↑ / ⌘↓, as in Music: plain ↑ / ↓ move through the library.
+            // On This Mac: the player's own volume.
+            Button("Volume Up") { model.changeTVVolume(up: true) }
+                .keyboardShortcut(.upArrow, modifiers: .command)
+                .disabled(!model.canControl)
+            Button("Volume Down") { model.changeTVVolume(up: false) }
+                .keyboardShortcut(.downArrow, modifiers: .command)
+                .disabled(!model.canControl)
+            Button(model.playsOnThisMac && model.localPlayer.adjustments.muted ? "Unmute This Mac (M)" : "Mute This Mac (M)") {
+                model.toggleThisMacMute()
+            }
+                .disabled(!model.muteKeyApplies)
             Toggle("Mac Volume Keys Control the TV", isOn: Binding(
                 get: { VolumeKeys.shared.enabled }, set: { VolumeKeys.shared.enabled = $0 }))
+            Divider()
             // The same switch as in Settings and the player; on This Mac the screen stays lit regardless.
             Toggle("Darken Mac Screen While Playing on a TV", isOn: Binding(
                 get: { darkScreen }, set: { darkScreen = $0; model.darkScreenChanged($0, now: true) }))
                 .keyboardShortcut("d", modifiers: [.command, .shift])
-            Divider()
-            // ↑ / ↓ and ⌥↑ / ⌥↓ handled by the key monitor (main window only,
-            // with Home / End and Page Up / Down); listed here so they can be found.
-            Button("Previous in Library (↑)") { model.moveLibrarySelection(by: -1) }
-                .disabled(!model.libraryHasKeyFocus)
-            Button("Next in Library (↓)") { model.moveLibrarySelection(by: 1) }
-                .disabled(!model.libraryHasKeyFocus)
-            Button("First in Library (⌥↑)") { model.moveLibrarySelection(toLast: false) }
-                .disabled(!model.libraryHasKeyFocus)
-            Button("Last in Library (⌥↓)") { model.moveLibrarySelection(toLast: true) }
-                .disabled(!model.libraryHasKeyFocus)
-            Button("Remove from Recent (⌫)") { model.removableLibrarySelection.map(model.removeFromRecents) }
-                .disabled(!model.libraryHasKeyFocus || model.removableLibrarySelection == nil)
             Divider()
             Button("Scan for TVs") { Task { await model.loadDevices(refresh: true) } }
                 .keyboardShortcut("r")
@@ -170,7 +181,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// alert): ⌘Q beeps and `osascript -e 'quit app "Luftbro"'` fails with
     /// "User canceled". Every quit goes through here instead, which closes the
     /// sheets first and quits once they're gone.
-    @MainActor static func quit() {
+    /// - asking: while something plays, a question first: quitting ends the film.
+    @MainActor static func quit(asking: Bool = true) {
+        if asking, let title = AppModel.current?.playingTitle {
+            guard !askingToQuit else { return }
+            askingToQuit = true
+            defer { askingToQuit = false }
+            let a = NSAlert()
+            a.messageText = "Quit and stop “\(title)”?"
+            a.informativeText = "The film plays from this Mac, so it stops when Luftbro quits. You can resume it later where it stopped."
+            a.addButton(withTitle: "Quit")
+            a.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
+            guard a.runModal() == .alertFirstButtonReturn else { return }
+        }
         let sheets = NSApp.windows.compactMap { w in w.attachedSheet.map { (w, $0) } }
         guard !sheets.isEmpty else { NSApp.terminate(nil); return }
         if let m = AppModel.current {
@@ -191,8 +215,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func handleQuit(_ event: NSAppleEventDescriptor, withReply reply: NSAppleEventDescriptor) {
-        MainActor.assumeIsolated { AppDelegate.quit() }
+        // Logging out, restarting and shutting down give a reason: no question then.
+        if event.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) != nil {
+            MainActor.assumeIsolated { AppDelegate.quit(asking: false) }
+            return
+        }
+        // Answered first: the sender would wait for as long as the question is up.
+        DispatchQueue.main.async { MainActor.assumeIsolated { AppDelegate.quit() } }
     }
+
+    // MARK: - The window closed, the film goes on
+
+    /// Opens the main window, also after it was closed (set by AppCommands).
+    @MainActor static var openMain: () -> Void = {}
+    @MainActor private static var askingToQuit = false
+    @MainActor private static var mainClosed = false
+
+    /// Opens a video with the window in view.
+    @MainActor static func open(_ path: String) {
+        if mainClosed { openMain() }
+        AppModel.current?.requestOpen(path: path)
+    }
+
+    /// What played has ended: with the window closed there is nothing left to do.
+    @MainActor static func quitIfClosed() {
+        guard mainClosed, AppModel.current?.playingTitle == nil,
+              !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+        NSApp.terminate(nil)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard MainActor.assumeIsolated({ Self.mainClosed }) else { return true }
+        MainActor.assumeIsolated { Self.openMain() }
+        return false
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        MainActor.assumeIsolated {
+            guard let m = AppModel.current, let title = m.playingTitle, m.canControl else { return nil }
+            let menu = NSMenu()
+            menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+            menu.addItem(withTitle: m.isPaused ? "Resume" : "Pause", action: #selector(dockPause), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "Stop", action: #selector(dockStop), keyEquivalent: "").target = self
+            return menu
+        }
+    }
+
+    @objc private func dockPause() { MainActor.assumeIsolated { AppModel.current?.togglePause() } }
+    @objc private func dockStop() { MainActor.assumeIsolated { AppModel.current?.stop() } }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Needed when launched as a bare executable (`swift run`) rather than from the .app bundle.
@@ -216,6 +286,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
                      NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in updateKey() }
+        }
+        for (name, closed) in [(NSWindow.willCloseNotification, true), (NSWindow.didBecomeMainNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { note in
+                MainActor.assumeIsolated {
+                    guard let id = (note.object as? NSWindow)?.identifier?.rawValue, id.hasPrefix("main"),
+                          id != DiagnosticsSidePanel.identifier else { return }
+                    AppDelegate.mainClosed = closed
+                }
+            }
         }
         // An arrow held while switching apps never sends its key-up here.
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
@@ -327,6 +406,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if event.isARepeat { return true }
                     guard let path = m.removableLibrarySelection else { return false }
                     m.removeFromRecents(path)
+                    return true
+                }
+                if handled { return nil }
+            }
+            // ⌘Z: the last removal from Recent (text fields undo their own).
+            if event.charactersIgnoringModifiers == "z", mods == .command,
+               !(responder is NSText), event.window?.attachedSheet == nil,
+               event.window?.identifier?.rawValue.hasPrefix("main") == true {
+                let handled = MainActor.assumeIsolated { () -> Bool in
+                    guard let m = AppModel.current, m.lastRemoval != nil else { return false }
+                    m.undoRemoveFromRecents()
                     return true
                 }
                 if handled { return nil }
@@ -447,10 +537,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Finder "Open With…" / dropping a file on the Dock icon.
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let url = urls.first(where: \.isFileURL) else { return }
-        MainActor.assumeIsolated { AppModel.current?.requestOpen(path: url.path) }
+        MainActor.assumeIsolated { AppDelegate.open(url.path) }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// Not in the middle of a film: it goes on without the window, and the
+    /// Dock icon brings the window back.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        MainActor.assumeIsolated { AppModel.current?.playingTitle == nil }
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated {
