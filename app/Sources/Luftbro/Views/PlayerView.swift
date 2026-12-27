@@ -13,23 +13,20 @@ struct PlayingRemote: View {
         let session = live?.session
         let pb = live?.playback
         let duration = max(1, session?.file?.durationS ?? pb?.duration ?? 1)
-        let position = model.displayPosition ?? 0
+        // Before the first picture the TV reports 0: show where it will start.
+        let reported = model.displayPosition ?? 0
+        let position = model.isStarting && reported == 0 ? session?.startPosition ?? 0 : reported
         let tracks = model.sessionTracks
-        let subtitle = tracks?.subtitleTracks.first { $0.id == model.sessionSubtitleID }
-        let audio = session?.audio
 
         VStack(alignment: .leading, spacing: 18) {
             NowCard(fileName: session?.file?.name ?? model.probe?.displayName ?? "Untitled",
                     nameInfo: session?.file?.name != nil ? session?.file?.nameInfo : model.probe?.nameInfo,
                     poster: model.heroPoster,
                     detail: Fmt.clock(session?.file?.durationS),
+                    left: model.phase.isActive ? max(0, duration - position) : nil,
                     badges: FormatBadges.make(width: session?.video?.width, height: session?.video?.height,
-                                              hdr: tracks?.video?.hdr == true, videoCodec: session?.video?.codec,
-                                              reencode: session?.video?.mode == "reencode",
-                                              // Downmixed: the TV gets stereo, whatever the track has.
-                                              audioCodec: audio?.outCodec ?? (model.sessionStereo ? "aac" : audio?.codec),
-                                              channels: model.sessionStereo ? 2 : audio?.channels,
-                                              subtitles: subtitle != nil))
+                                              hdr: tracks?.video?.hdr == true,
+                                              reencode: session?.video?.mode == "reencode"))
 
             VStack(spacing: 6) {
                 Filmstrip(duration: duration, position: position,
@@ -388,8 +385,8 @@ private struct PlayerAudioMenu: View {
 
 // MARK: - Skip intro
 
-/// During the intro (from the file's chapters), in the footer slot. Space
-/// runs it while it is new; ⏭ any time.
+/// During the intro (from the file's chapters), in the footer slot. Return
+/// and ⏭ run it too.
 private struct SkipIntroButton: View {
     @Environment(AppModel.self) private var model
 
@@ -400,15 +397,16 @@ private struct SkipIntroButton: View {
                 Label("Skip Intro", systemImage: "forward.end.fill")
             }
             .buttonStyle(AccentButtonStyle())
-            .help("Skip the intro (⏭)")
-            // Faded, not removed, so the button doesn't move when it goes.
-            hint.opacity(model.markerTakesSpace ? 1 : 0)
+            .help("Skip the intro (Return or ⏭)")
+            // Faded, not removed, so the button doesn't move when Return
+            // belongs to a highlighted row or control.
+            hint.opacity(model.returnRunsMarker ? 1 : 0)
         }
-        .animation(.easeOut(duration: 0.3), value: model.markerTakesSpace)
+        .animation(.easeOut(duration: 0.3), value: model.returnRunsMarker)
     }
 
     private var hint: some View {
-        Text("or press Space").font(.callout).foregroundStyle(.washSecondary)
+        Text("or press Return").font(.callout).foregroundStyle(.washSecondary)
     }
 }
 
@@ -442,25 +440,25 @@ private struct UpNextRow: View {
                     .foregroundStyle(.washSecondary)
                     .fixedSize()
             } else {
-                // During the credits Space plays it, while the offer is new.
                 // Faded, not removed, so nothing moves when it goes.
-                Text("Space plays")
+                Text("Return plays")
                     .foregroundStyle(.washSecondary)
                     .fixedSize()
-                    .opacity(model.markerTakesSpace && model.activeMarker == .credits ? 1 : 0)
+                    .opacity(model.returnRunsMarker && model.activeMarker == .credits ? 1 : 0)
             }
             Button(model.autoNextAt != nil ? "Cancel" : "Not Now") { model.dismissUpNext() }
                 .buttonStyle(.borderless)
+                .help("Stay with the credits (Esc)")
                 .fixedSize()
                 .disabled(model.goingToNext)
             Button { model.playNext() } label: { Label("Play", systemImage: "play.fill") }
                 .buttonStyle(AccentButtonStyle())
                 .fixedSize()
-                .help(model.activeMarker == .credits ? "Play the next episode (⏭)" : "Play the next episode")
+                .help(model.activeMarker == .credits ? "Play the next episode (Return or ⏭)" : "Play the next episode")
                 .disabled(model.startingPlayback || model.goingToNext)
         }
         .font(.callout)
-        .animation(.easeOut(duration: 0.3), value: model.markerTakesSpace)
+        .animation(.easeOut(duration: 0.3), value: model.returnRunsMarker)
     }
 }
 

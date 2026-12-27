@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/player.png" height="420" alt="The Luftbro window while the film Quiet Hours plays on the Apple TV called Living Room: the title and format badges, a timeline drawn in the film's own colours, playback controls, audio and subtitle tiles, the sleep timer and the Darken Mac screen switch, and recent files with time left">
+  <img src="docs/screenshots/player.png" height="420" alt="The Luftbro window while the film Quiet Hours plays on the Apple TV called Living Room: the title and when it ends, a timeline drawn in the film's own colours, playback controls, audio and subtitle tiles, the sleep timer and the Darken Mac screen switch, and the recent files dimmed below">
   <img src="docs/screenshots/preview.png" height="420" alt="The same window with the pointer over the timeline: a small frame from that point in the film floats above it">
   <img src="docs/screenshots/diagnostics.png" height="420" alt="The Diagnostics panel: a summary of how the stream is doing, with throughput, TV buffer, round trip and stalls">
 </p>
@@ -50,14 +50,14 @@ Skip Intro and Next Episode buttons, like on the streaming services. When the
 file has chapters for the intro and the credits, Luftbro uses them. When it
 doesn't, it finds the intro by matching its sound against the neighbouring
 episodes, where the same theme plays, and the credits by spotting white text on
-black near the end. Space presses the button for its first few seconds. The
+black near the end. Return presses the button. The
 next episode also starts by itself after a countdown, unless you cancel it or
 turn that off in Settings. In the
 pictures, the intro was found by its sound and the credits by the picture.
 
 <p align="center">
-  <img src="docs/assets/skip-intro.jpg" width="360" align="top" alt="Slow Orbit S1 · E3 at 4:38, in the intro Luftbro found by its sound: a Skip Intro button with 'or press Space' beside it, and the intro's mark on the timeline just after the playhead">
-  <img src="docs/assets/next-episode.jpg" width="360" align="top" alt="Night Train S1 · E2 at 34:19, in the end credits Luftbro found in the picture: Up next S1 · E3, in 8 s, with Cancel and Play buttons">
+  <img src="docs/assets/skip-intro.jpg" width="360" align="top" alt="Slow Orbit S1 · E3 at 4:38, in the intro Luftbro found by its sound: a Skip Intro button with 'or press Return' beside it, and the intro's mark on the timeline just after the playhead">
+  <img src="docs/assets/next-episode.jpg" width="360" align="top" alt="Night Train S1 · E2 at 34:18, in the end credits Luftbro found in the picture: Up next S1 · E3, in 8 s, with Cancel and Play buttons">
 </p>
 
 ### Subtitles synced to the speech
@@ -154,7 +154,7 @@ You need a Mac with Apple Silicon (M1 or later) on macOS 14 or later, and an
 Apple TV or a TV with Google Cast on the same network. I've tested it with
 tvOS 26. Without a TV it plays on the Mac. On an Intel Mac you can [build it yourself](docs/building.md).
 
-Download `Luftbro-1.3.dmg` from the
+Download `Luftbro-1.4.dmg` from the
 [latest release](https://github.com/luftbro/luftbro/releases/latest), open it
 and drag Luftbro to Applications. Python and ffmpeg are inside the app, so
 there's nothing else to install.

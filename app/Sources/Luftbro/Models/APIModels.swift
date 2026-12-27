@@ -30,6 +30,7 @@ struct OnlineSubtitleResults: Decodable {
     var error: String?
     var reason: String?
     var results: [OnlineSubtitle]?
+    var remaining: Int?         // downloads left today
 }
 
 struct OnlineSubtitle: Decodable, Identifiable {

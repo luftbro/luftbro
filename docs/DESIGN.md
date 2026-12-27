@@ -34,21 +34,24 @@ The TV is the screen, so the Mac shows a **remote** (`RemoteLayout`): one
 audio/subtitle tiles — with the **library** under it. Always one column:
 the window is exactly the column's width and only its height changes, so it
 stays remote-shaped and looks the same on every screen (no side-by-side
-layout for wide windows; a narrower minimum would let long format badges
-push the column off-centre). Format badges wrap to a
-second line rather than widen it. No
+layout for wide windows). No
 `NavigationSplitView`: the library is a first-class panel under the remote.
-The episode in Up Next isn't repeated under Recent. The Diagnostics drawer
+Each file shows in one place: the film at the top (`topPath`) has no row in
+the library, the next episode has the **Next** row, everything else is under
+**Recent**. Recent dims while something plays and brightens under the pointer
+or with ↑ / ↓ (not with Increase Contrast). The Diagnostics drawer
 slides up under everything.
 
-Keyboard: ↑ / ↓ step through the library in screen order (Recent, then
-Suggested). With nothing playing a file loads as a click does (a held key only
-reads the file it stops on). While something plays they only browse
-(`libraryBrowsesOnly`): a highlight moves, the remote keeps showing the
-player (loading each file would swap it for another file's ready screen and
-timeline, and Stop would then stop something not on screen), Return plays the
-highlighted row, Space pauses what plays (also with another file's ready screen up: it never replaces the film), Esc and the end of playback
-put the highlight back. Return plays the selection, resumed. TV volume is
+Keyboard: ↑ / ↓ move a highlight through the library in screen order (Next,
+then Recent), playing or not; ↑ from the first row and Esc go back to the film
+at the top. The highlight never loads a file: a loaded file moves to the top of
+the window, and the rows would shift at every step. Return plays the
+highlighted row, else the file at the top, resumed. While something plays, a
+highlight goes after 8 s without a list key (and with Space), so that a Return
+much later can't replace the film on the TV. Esc (`stepBack`) drops the
+highlight, else the Up Next countdown, else goes back to what plays. Play
+pressed while a file is being read starts that file, once read. Space pauses what plays,
+always; with nothing playing it does what Return does. TV volume is
 ⌘↑ / ⌘↓ (as in Music; one step per 0.15 s while held), listed in the
 Playback menu with the library moves. Return only acts when there is a file to
 play (else it stays with the default button, e.g. Choose File…). Space works in
@@ -65,20 +68,20 @@ In the This Mac window AVKit's J / K / L shuttle keys are swallowed (J is the
 subtitle nudge when it applies) and the player's rate is held at 0 or 1×, so a
 stray L can't have it playing at 2×. In the This Mac window the picture (`KeylessPlayerView`) never takes the keys,
 and Space, ← / → and ↑ / ↓ bring up the control bar. Library rows are one
-VoiceOver button each (selected state, a Play action). The library keeps one shape and order while the app runs: what
-plays stays in its own row (highlighted, play badge, live progress; clicking
-it shows the player), new files go on top, and *Suggested* at the bottom is the
-next episode of what plays, else of what was played last (not of the file
-clicked), only when that episode isn't already listed (then it keeps its row:
-starting something never moves a file out of the list). What was played moves up at the next launch; the backend never
-moves a listed file on opening. Rows don't jump under the pointer or the arrows.
+VoiceOver button each (selected state, a Play action). The library keeps its order while the app runs: new files go on
+top, what was played moves up at the next launch, and the backend never moves a
+listed file on opening. While another file is at the top, what plays has a row
+of its own (play badge, live progress; clicking it shows the player). *Next* is
+the episode after the one at the top, the same before and after Play, so
+pressing Play moves nothing.
 Switching files keeps the current remote until the next is read, and the
 film's backdrop has a fixed height (`RemoteLayout.backdropHeight`), so neither
 collapses and regrows.
 
 The toolbar carries the TV choice, so the remote doesn't say it again at its
 top: the TV menu at the left (where it plays: "Play on" while
-playing, the picker with a reachability dot when ready), Open and
+playing, the picker with a reachability dot when ready; TVs first, This Mac last and only
+chosen by itself when no TV is found), Open and
 Diagnostics at the right. The TV picked there is global: every file plays on
 it (a file's history keeps its tracks, not its TV), and it is remembered
 across launches. The Diagnostics glyph gets a coloured dot when the
@@ -87,8 +90,9 @@ The window title isn't drawn (macOS 15+): the now card says what is on.
 
 **Remote, playing** (`PlayingRemote`): the now card: poster tile, show name, "Season 1 · Episode 3" and the episode
 title (from the backend's `name_info`; `Fmt` parses the file name only as a
-fallback, e.g. in mock mode), **format badges** (1080p/4K, HDR, codec, "Re-encode" in orange, audio codec +
-channels, CC). The **filmstrip** is the timeline: frames from the preview
+fallback, e.g. in mock mode), when it ends ("Ends 22:41", which holds still for
+differences under 20 s), and badges for 4K, HDR and "Re-encode" (orange). Codecs
+and channels are in the track menus and Diagnostics. The **filmstrip** is the timeline: frames from the preview
 thumbnails across the episode, played part dimmed, a white playhead, prepared
 (grey) and TV-buffered (accent) on a 2 pt line under it; hovering or dragging
 lifts an enlarged frame + time above the pointer (on demand only), `seek` on
@@ -102,9 +106,9 @@ so the once-a-second state updates don't rebuild it and close the submenu.
 Find Subtitles Online (`SubtitleSearch`, `SubtitleSearchSheet`, backend `opensubs.py`)
 is a sheet with a fixed height: sign-in, then results. A search only runs when
 the user opens the sheet or changes its language. The credit to
-OpenSubtitles.com is a condition of their API. The password is in the keychain
-(`Keychain`), read without system dialogs: an ad-hoc signed app is a new app to
-the keychain after each update, and then the sign-in form shows instead. On a
+OpenSubtitles.com is a condition of their API. The backend keeps the sign-in
+(`opensubtitles.json` in the config folder, 0600) and renews the day-long token
+by itself; the keychain would lose it at each update of an ad-hoc signed app. On a
 film without subtitles the tile says "Find online" where "Fix timing" goes.
 Fix Subtitle Timing (also "Fix timing" on the tile itself, `SubtitleTileButton`;
 `AppModel+Subtitles`, backend `subsync.py`,
@@ -138,9 +142,9 @@ don't put Up Next over the final scene; Next Episode follows the row exactly).
 The timeline marks them too: a thin white band (with a shadow, for any
 colours) along the strip's top edge over the intro and the credits, "· Intro"
 / "· Credits" in the hover time, and in its VoiceOver value. The ready
-screen shows the chapters' and whatever was already found for the file. For the first 10 s
-after either appears, Space runs it instead of pausing ("or press Space",
-faded out after, never removed); ⏭ (F9, Control Center, `nextTrackCommand`)
+screen shows the chapters' and whatever was already found for the file. Return runs it
+while it shows ("or press Return", faded while Return belongs to a highlighted
+row or a focused control); ⏭ (F9, Control Center, `nextTrackCommand`)
 runs it whenever it shows, else skips +30 s. In the This Mac window the same
 button sits at the bottom right above the control bar, as on the streaming services, and
 takes clicks while the bar is hidden; subtitles move up past it. **Touch
@@ -152,8 +156,7 @@ Next Episode and the time. It follows the model (Observation) only while
 Next** (last 2½ min of an episode, or from the credits) is one line in the same footer slot, so nothing moves: Play (same TV, tracks matched by language/title)
 or Not Now. It starts by itself (`AppModel+AutoNext`, off switch in Settings and the
 Playback menu): 10 s after the credits are met when their start is known, else 2 s
-before the end; the countdown follows the film's position, so a pause holds it, and
-Space pauses then instead of skipping ahead. Cancel drops it for that file. After
+before the end; the countdown follows the film's position, so a pause holds it. Cancel drops it for that file. After
 three in a row without input on the Mac or a pause, the row says "Still watching?"
 and waits. The sleep timer carries over between the episodes. An episode left in
 its credits is saved as watched (`previous_watched`). The next episode — from Play or loaded at the
@@ -165,11 +168,18 @@ choices starts with the subtitles last picked in a menu, by language
 screen goes once something plays. **Media keys / Control Center / AirPods**
 (`NowPlaying`) drive the same transport.
 
+**Backend trouble**: a start that fails is tried once more before anything is
+said, and a backend that stops by itself is started again unless that happened
+in the last minute. Each failure is logged (`com.luftbro.app`, category
+`backend`, in Console).
+
 **Remote, ready** (`ReadyRemote`, a file loaded, nothing plays until Play):
-the same layout (the TV picker is in the toolbar), the filmstrip is static with the playhead at the resume point ("Stopped at 27:10 ·
-yesterday"), one primary **Resume 27:10** (or **Play** / **Pair & Play**) with
+the same layout (the TV picker is in the toolbar), the filmstrip has the playhead at the resume point ("Stopped at 27:10 ·
+yesterday"); a click there only moves the start ("Starts at 41:10", Undo, "Play from 41:10"), one primary **Resume 27:10** (or **Play** / **Pair & Play**) with
 **Start Over** beside it, the same tiles, and one quiet cost line ("Video will
-be re-encoded", "Audio is converted") with details in a popover.
+be re-encoded", "Audio is converted") with details in a popover. When the search found no TV
+the same slot says so, with what to check (`NoTVNote`). At launch it shows the newest
+file, or the next episode if that one was watched to the end.
 
 Frames show everywhere (posters, film roll, scrub preview), unwatched parts
 included: a "no spoilers" rule that hides frames from unwatched parts hides

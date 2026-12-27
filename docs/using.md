@@ -17,20 +17,24 @@
 
 ## Opening a file
 
-<img src="screenshots/ready.png" width="300" align="right" alt="A file loaded and ready: the timeline with the playhead at the resume point, Resume and Start Over buttons, audio and subtitle tiles, and the library below">
+<img src="screenshots/ready.png" width="300" align="right" alt="A file loaded and ready: the timeline with the playhead at the resume point, Resume and Start Over buttons, audio and subtitle tiles, the next episode with its play button, and Recent below">
 
 Open a video by dropping it on the window, with ⌘O, or from the library. It
 opens ready to play, with **Resume** and **Start Over** if you've watched part
 of it, and nothing starts until you press Play. Double-click a file in the
 library to start it straight away. Above the timeline you see what's playing
-and its format: resolution, HDR, the video and audio codecs, CC when
-subtitles are on, and Re-encode when the video has to be converted.
+and when it ends, with 4K, HDR and Re-encode (the video has to be converted)
+where they apply.
 
-The library under the remote, *Recent*, holds the files you've played or
-opened, with how far you got. It shows ten; *Show All* lists up to 50. To take
-a file off the list, right-click it and choose *Remove from Recent*, or select
-it and press ⌫. That also forgets where you stopped; the video itself stays on
-the disk. For a series, Up Next suggests the next episode.
+The next episode of the show is right under the remote, with a play button.
+*Recent* below it holds the other files you've played or opened, with how far
+you got; it dims while something plays, until the pointer is over it. It shows
+ten; *Show All* lists up to 50. To take a file off the list, right-click it and
+choose *Remove from Recent*, or highlight it with ↑ / ↓ and press ⌫. That also
+forgets where you stopped; the video itself stays on the disk.
+
+Luftbro opens with the last file ready to play, or with the next episode if
+you watched that one to the end.
 When an episode ends, the next one is loaded ready to play, and from the start
 of the credits *Up next* under the tiles offers to play it. It goes on
 by itself: ten seconds into the credits when Luftbro knows where they start, else at the
@@ -46,10 +50,11 @@ why (for instance "Video will be re-encoded"), with the details in a popover.
 
 ## Picking an Apple TV
 
-The Apple TV picked in the menu at the top left is where everything plays,
+The TV picked in the menu at the top left is where everything plays,
 whichever file you start, until you pick another. You can move playback to
-another TV in the middle of a film. If yours isn't listed, use *Scan for TVs*
-(⌘R) in that menu.
+another TV in the middle of a film. This Mac is last in the menu and is only
+used when you pick it or there is no TV. If yours isn't listed, use *Scan for TVs*
+(⌘R) in that menu; *No TV found* under the tiles lists what to check.
 
 The first time you play to an Apple TV, it shows a PIN to type into Luftbro.
 
@@ -69,12 +74,12 @@ The same list is in the app under *Help → Keyboard Shortcuts* (⌘/).
 
 | Keys | Action |
 |---|---|
-| Space | Pause / resume what's playing, whatever is selected; with nothing playing, play the file selected in the library |
+| Space | Pause / resume what's playing, always; with nothing playing, play the file at the top, or the highlighted one |
 | ← / → | Back / forward 10 s (quick presses add up) |
 | ⌘← / ⌘→ | Back / forward 30 s |
 | ⌘↩ | Play / resume the loaded file |
 | ⌘. | Stop |
-| ⏭ (F9) · Space | Skip Intro / Next Episode (Space only while the button is new; during the countdown Space pauses) |
+| Return · ⏭ (F9) | Skip Intro / Next Episode, while the button shows |
 | H / J | Subtitles half a second earlier / later (as in VLC; quick presses add up to one restart) |
 | ⌘↑ / ⌘↓ | Volume: the TV's, or This Mac's |
 | M | Mute / unmute This Mac |
@@ -84,11 +89,12 @@ The same list is in the app under *Help → Keyboard Shortcuts* (⌘/).
 
 | Keys | Action |
 |---|---|
-| ↑ / ↓ | Previous / next file. While something plays they only move the highlight: Return plays it, Esc goes back |
+| ↑ / ↓ | Highlight the previous / next file: Return plays it. While something plays the highlight goes after a few seconds |
+| Esc | Drop the highlight; else cancel the countdown to the next episode; else go back from another file to what plays |
 | ⌥↑ / ⌥↓, Home / End | First / last file |
 | Page Up / Page Down | Five files up / down |
-| Return | Play the selected file |
-| ⌫ | Remove the selected file from Recent (the video stays on the disk) |
+| Return | Play the highlighted file, else the one at the top |
+| ⌫ | Remove the highlighted file from Recent (the video stays on the disk) |
 | Tab / ⇧Tab | Move between the TV menu, the buttons, Audio, Subtitles and the library |
 | Return · Esc | Use the button or open the menu Tab moved to · back to the library |
 
@@ -112,7 +118,7 @@ The same list is in the app under *Help → Keyboard Shortcuts* (⌘/).
 ## The timeline
 
 Hover the timeline to see a frame and its time; click or drag to jump. On the
-ready screen a click starts playback at that point. The part you've watched is
+ready screen that picks where Play will start; nothing starts by itself. The part you've watched is
 dimmed. Thin bright marks along the top edge show where the intro and the end
 credits are, and hovering there says "Intro" or "Credits".
 
@@ -121,8 +127,8 @@ credits are, and hovering there says "Intro" or "Credits".
 ## Skip Intro and Next Episode
 
 A Skip Intro button shows during an episode's intro, and Next Episode when the
-end credits start. Space presses the button for its first few seconds, ⏭ (F9,
-or the media key) any time. Luftbro takes the intro and credits from the
+end credits start. Return or ⏭ (F9, or the media key) presses it; Space only
+ever pauses. Luftbro takes the intro and credits from the
 file's chapters, or finds them itself when there are none
 ([how](how-it-works.md#finding-the-intro-and-the-credits)).
 

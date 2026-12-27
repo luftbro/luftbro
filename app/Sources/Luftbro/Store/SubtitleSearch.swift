@@ -68,22 +68,15 @@ final class SubtitleSearch: Identifiable {
 
     // MARK: Steps
 
-    /// When the window opens: on with the saved sign-in, if there is one.
+    /// When the window opens: straight to the results when signed in (the
+    /// backend keeps the sign-in, and renews it by itself).
     func begin() async {
         account = try? await model.backend.onlineSubtitleAccount()
-        if account?.signedIn == true { await search(); return }
-        if !model.isMock, !username.isEmpty, let saved = Keychain.password(for: username) {
-            await signIn(password: saved, remember: false)
-        } else {
-            step = .signIn
-        }
+        if let name = account?.username { username = name }
+        if account?.signedIn == true { await search() } else { step = .signIn }
     }
 
     func signIn() async {
-        await signIn(password: password, remember: true)
-    }
-
-    private func signIn(password: String, remember: Bool) async {
         let name = username.trimmingCharacters(in: .whitespaces)
         guard !busy, !name.isEmpty, !password.isEmpty else { return }
         busy = true
@@ -92,26 +85,20 @@ final class SubtitleSearch: Identifiable {
             let r = try await model.backend.onlineSubtitleSignIn(username: name, password: password)
             busy = false
             guard r.ok == true, r.signedIn == true else {
-                // A saved password that stopped working isn't tried again.
-                if !remember, r.reason == "sign_in" { Keychain.remove(name) }
                 error = r.error ?? "Couldn’t sign in."
-                step = .signIn
                 return
             }
             account = r
+            password = ""
             if !model.isMock { UserDefaults.standard.set(name, forKey: Self.usernameKey) }
-            if remember, !model.isMock { Keychain.save(password, for: name) }
-            self.password = ""
             await search()
         } catch {
             busy = false
             self.error = error.localizedDescription
-            step = .signIn
         }
     }
 
     func signOut() async {
-        if !model.isMock { Keychain.remove(username) }
         searchSeq += 1
         results = nil
         error = nil
@@ -135,6 +122,7 @@ final class SubtitleSearch: Identifiable {
         do {
             let r = try await model.backend.onlineSubtitleSearch(path: path, languages: [language])
             guard seq == searchSeq else { return }
+            if let left = r.remaining { account?.remaining = left }
             if r.ok == true { results = r.results ?? [] } else { failed(r.error, reason: r.reason) }
         } catch {
             if seq == searchSeq { failed(error.localizedDescription, reason: nil) }

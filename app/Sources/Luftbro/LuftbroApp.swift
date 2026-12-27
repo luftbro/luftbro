@@ -73,11 +73,13 @@ struct AppCommands: Commands {
             Divider()
         }
         CommandMenu("Playback") {
-            Button(model.resumeEntry?.resumePosition != nil ? "Resume on Apple TV" : "Play on Apple TV") {
-                model.play(startPosition: model.resumeEntry?.resumePosition)
+            Button((model.readyPosition != nil ? "Resume" : "Play")
+                   + (model.selectedDevice.map { " on \($0.displayName)" } ?? "")) {
+                model.play(startPosition: model.readyPosition)
             }
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(!model.canPlay)
+                // Not while it plays: that would start it over from the last stop.
+                .disabled(!model.canPlay || (model.showsPlayer && model.canControl))
             // Space is handled by a key monitor (AppDelegate) so it never
             // steals spaces typed into text fields.
             Button(model.isPaused ? "Resume" : "Pause") { model.togglePause() }
@@ -277,10 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         return true
                     case 53:
                         guard m.keyFocus != .library else {
-                            // Browsing during playback: back to what plays.
-                            guard m.libraryBrowsesOnly, m.libraryCursor != nil else { return false }
-                            m.libraryCursor = nil
-                            return true
+                            return m.stepBack()
                         }
                         m.keyFocus = .library
                         return true
@@ -334,15 +333,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             // Return / Enter on the ready screen: play the selected file. Only when
             // there is one to play (else Return stays with the default button,
-            // e.g. "Choose File…"), and not in the Diagnostics tables.
+            // e.g. "Choose File…"), and not in the Diagnostics tables. In the
+            // player, Skip Intro / Next Episode while it shows.
             if event.keyCode == 36 || event.keyCode == 76,
                event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
                !(event.window?.firstResponder is NSText),
                !(event.window?.firstResponder is NSTableView),
                event.window?.attachedSheet == nil,
-               event.window?.identifier?.rawValue.hasPrefix("main") == true {
+               event.window?.identifier?.rawValue.hasPrefix("main") == true || inPlayerWindow {
                 let handled = MainActor.assumeIsolated { () -> Bool in
-                    guard let m = AppModel.current, m.backendStatus == .running, m.pairingDeviceID == nil,
+                    guard let m = AppModel.current, m.backendStatus == .running, m.pairingDeviceID == nil else { return false }
+                    if inPlayerWindow ? m.activeMarker != nil : m.returnRunsMarker {
+                        if !event.isARepeat { m.runMarker() }
+                        return true
+                    }
+                    guard !inPlayerWindow,
                           // While playing: only a browsed row (Return plays it).
                           m.showsPlayer ? m.libraryCursor != nil : (m.libraryCursor != nil || m.canPlay)
                     else { return false }
@@ -429,7 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // starts what the library has selected, wherever Tab focus is.
                 guard !inPlayerWindow else {
                     guard m.canControl else { return false }
-                    if !m.spaceRunsMarker() { m.togglePause() }
+                    m.togglePause()
                     m.localPlayer.revealControls()
                     return true
                 }

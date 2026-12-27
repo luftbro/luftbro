@@ -202,7 +202,7 @@ class Controller:
         if not isinstance(languages, list) or not languages or not all(isinstance(x, str) and x for x in languages):
             raise ApiError("languages must be a list of language codes")
         media = self._media(body.get("path") or "")
-        return {"results": self.opensubs.search(media, languages)}
+        return {"results": self.opensubs.search(media, languages), **self.opensubs.account()}
 
     def _subtitles_download(self, body):
         media = self._media(body.get("path") or "")

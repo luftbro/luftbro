@@ -37,7 +37,7 @@ struct SubtitleSearchSheet: View {
 
     private var signIn: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Subtitles come from OpenSubtitles.com, with your own free account there (20 downloads a day). Your password is kept in the Mac’s keychain.")
+            Text("Subtitles come from OpenSubtitles.com, with your own free account there (20 downloads a day). Your password is saved in a file only your user account on this Mac can read.")
                 .fixedSize(horizontal: false, vertical: true)
             TextField("Username", text: $search.username, prompt: Text("Username, not the email address"))
                 .focused($focus, equals: .username)

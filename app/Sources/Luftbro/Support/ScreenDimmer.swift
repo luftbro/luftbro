@@ -117,7 +117,9 @@ final class ScreenDimmer {
     /// anything handles it: only the playback keys keep the screen dark.
     func keyPressed(_ keyCode: UInt16) {
         guard isDark else { return }
-        guard !Self.playbackKeys.contains(keyCode) else {
+        // Return only while it skips the intro or goes to the next episode.
+        let runsMarker = (keyCode == 36 || keyCode == 76) && AppModel.current?.returnRunsMarker == true
+        guard !Self.playbackKeys.contains(keyCode), !runsMarker else {
             lastPlaybackKey = ProcessInfo.processInfo.systemUptime
             return
         }

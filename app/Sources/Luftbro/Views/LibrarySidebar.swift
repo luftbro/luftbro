@@ -1,22 +1,25 @@
 import AppKit
 import SwiftUI
 
-/// The library: what is playing, the next episode, and the last files opened
-/// or played. Click loads a file (ready to play, never starts it); double-click
+/// The library: the next episode, and the last files opened or played. The
+/// film at the top of the window isn't repeated here. Click loads a file (ready to play, never starts it); double-click
 /// starts it right away — resumed, on the TV picked in the toolbar. Under the
 /// remote, in the same column.
 struct LibraryPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(AppModel.self) private var model
     let title: String
+    @State private var hovering = false
     private static let fade: CGFloat = 28
+    private static let top = "top"
     @State private var firstClick: (id: RowID, at: Date)?
 
     var body: some View {
-        // One list that keeps its order: what plays stays in its own row
-        // (highlighted, with live progress), the suggestion sits at the bottom.
-        // Clicking or ↑ / ↓ only moves the selection.
-        let now = nowPlayingPath
+        // Files keep their order. What plays has a row here only while another
+        // file is at the top. ↑ / ↓ only move the highlight.
+        let next = model.libraryNext
+        let now = nowPlayingPath.flatMap { $0 == model.topPath || $0 == next?.path ? nil : $0 }
         let recents = model.libraryRecents
         let nowListed = now.map { p in recents.contains { $0.path == p } } ?? false
         let rows = (nowListed ? [] : now.map { [ListRow(id: .now($0))] } ?? [])     // not in Recent yet: on top
@@ -28,41 +31,17 @@ struct LibraryPanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
                 UpdateLine()
-                Text(title)
-                    .font(.title3.weight(.bold))
-                    .padding(.top, 14)
-                    .padding(.bottom, 6)
-                if rows.isEmpty {
-                    Text("Files you open or play show up here.")
-                        .font(.callout)
-                        .foregroundStyle(.washSecondary)
+                if let next {
+                    header("Next")
+                    nextRow(next)
                 }
-                // Lazy: each row asks for its poster, and all fifty at once
-                // would hold up the backend. The row's id is the ForEach's,
-                // which scrollTo also finds for rows not made yet.
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(rows, id: \.id.id) { item in
-                        if let entry = item.entry, case .recent = item.id {
-                            row(item.id) {
-                                LibraryRow(path: entry.path, name: entry.name, nameInfo: entry.nameInfo, kind: .recent, entry: entry)
-                            }
-                        } else {
-                            nowRow(item.id.path)
-                        }
-                    }
-                }
-                if model.canToggleAllRecents { showAllRow }
-                if let next = model.librarySuggestion {
-                    header("Suggested")
-                    row(.next(next.path)) {
-                        LibraryRow(path: next.path, name: next.name, nameInfo: next.nameInfo, kind: .upNext(next),
-                                   entry: model.recents.first { $0.path == next.path })
-                    }
-                    .id(RowID.next(next.path).id)
-                }
+                recentList(rows)
+                .opacity(dimmed ? 0.45 : 1)
+                .animation(.easeOut(duration: 0.25), value: dimmed)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 12)
+            .id(Self.top)
             // The remote's column: same width, centred, so titles and row
             // highlights line up with the remote's 20 pt edges.
             .frame(maxWidth: RemoteLayout.columnWidth, alignment: .leading)
@@ -71,13 +50,47 @@ struct LibraryPanel: View {
         // A margin the size of the fade: the last row, and a row ↑ / ↓ moves
         // to, stop above it instead of sitting half faded at the window's edge.
         .safeAreaPadding(.bottom, Self.fade)
+        .onHover { hovering = $0 }
         .bottomFade(Self.fade)
         // ↑ / ↓ keep the selected row in view.
-        .onChange(of: selectedID) { _, id in
-            guard let id else { return }
+        .onChange(of: model.libraryCursor) { _, id in
+            // Back at the start of the list, its heading shows too.
+            guard let id, id != model.libraryRows.first else {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(Self.top, anchor: .top) }
+                return
+            }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(id) }
         }
         }
+    }
+
+    /// While a film is on, what to watch another time steps back; it is all
+    /// there again under the pointer or with ↑ / ↓.
+    private var dimmed: Bool {
+        model.showsPlayer && model.phase.isActive && !hovering && model.libraryCursor == nil && contrast != .increased
+    }
+
+    /// The next episode: one click on its play button starts it.
+    private func nextRow(_ next: NextEpisode) -> some View {
+        row(.next(next.path)) {
+            LibraryRow(path: next.path, name: next.name, nameInfo: next.nameInfo, kind: .upNext(next), entry: entry(next.path))
+                .padding(.trailing, 40)
+        }
+        .overlay(alignment: .trailing) {
+            Button { start(.next(next.path)) } label: {
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 26))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(.tint)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Play the next episode")
+            .disabled(model.startingPlayback || model.goingToNext)
+            .accessibilityHidden(true)      // the row has a Play action
+            .padding(.trailing, 10)
+        }
+        .id(next.path)
     }
 
     /// What plays, in its place in the list: the way back to the player.
@@ -88,13 +101,40 @@ struct LibraryPanel: View {
         }
     }
 
+    private func recentList(_ rows: [ListRow]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            header(title)
+            if rows.isEmpty {
+                Text(model.topPath == nil ? "Files you open or play show up here."
+                     : "Other files you open or play show up here.")
+                    .font(.callout)
+                    .foregroundStyle(.washSecondary)
+            }
+            // Lazy: each row asks for its poster, and all fifty at once
+            // would hold up the backend. The row's id is the ForEach's,
+            // which scrollTo also finds for rows not made yet.
+            LazyVStack(alignment: .leading, spacing: 2) {
+                ForEach(rows, id: \.id.id) { item in
+                    if let entry = item.entry, case .recent = item.id {
+                        row(item.id) {
+                            LibraryRow(path: entry.path, name: entry.name, nameInfo: entry.nameInfo, kind: .recent, entry: entry)
+                        }
+                    } else {
+                        nowRow(item.id.path)
+                    }
+                }
+            }
+            if model.canToggleAllRecents { showAllRow }
+        }
+    }
+
     private var showAllRow: some View {
         Button {
             model.keyFocus = .library
             model.showsAllRecents.toggle()
         } label: {
             SidebarRow(selected: false) {
-                Text(model.showsAllRecents ? "Show Fewer" : "Show All (\(model.recents.count))")
+                Text(model.showsAllRecents ? "Show Fewer" : "Show All (\(model.listedRecentsCount))")
                     .font(.callout)
                     .foregroundStyle(.washSecondary)
             }
@@ -103,21 +143,19 @@ struct LibraryPanel: View {
     }
 
     private func header(_ title: String) -> some View {
-        Text(title.uppercased())
-            .font(.caption2.weight(.bold))
-            .tracking(0.6)
-            .foregroundStyle(.washSecondary)
+        Text(title)
+            .font(.title3.weight(.bold))
             .padding(.top, 14)
-            .padding(.bottom, 4)
+            .padding(.bottom, 6)
     }
 
     /// Click loads the file (never plays it); double-click starts it. One
     /// gesture reading the click count, and the second click starts the row the
-    /// first one hit: loading a file moves it to the top of Recent, so by the
+    /// first one hit: a loaded file leaves the list for the top of the window, so by the
     /// second click another row could be under the pointer (and a count-2 tap
     /// gesture would not fire).
     private func row(_ id: RowID, @ViewBuilder content: () -> some View) -> some View {
-        SidebarRow(selected: selectedID == id.id) { content() }
+        SidebarRow(selected: model.libraryCursor == id.path) { content() }
             .onTapGesture {
                 model.keyFocus = .library
                 let now = Date()
@@ -134,7 +172,7 @@ struct LibraryPanel: View {
             // One element per row for VoiceOver: a button, selected or not, with
             // a Play action beside the default one (load).
             .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(selectedID == id.id ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAddTraits(model.libraryCursor == id.path ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { open(id) }
             .accessibilityAction(named: "Play") { start(id) }
             .accessibilityActions {
@@ -148,27 +186,12 @@ struct LibraryPanel: View {
 
     private var nowPlayingPath: String? { model.nowPlayingPath }
 
-    /// Up Next: of what plays, else of what was played last (AppModel.libraryNext).
-    private var upNext: NextEpisode? { model.libraryNext }
-
     private func entry(_ path: String) -> HistoryEntry? { model.recents.first { $0.path == path } }
 
-    // MARK: - Selection
-
-    /// Derived from what is on screen, so it always matches the main area.
-    private var selectedID: String? {
-        // Where ↑ / ↓ went shows at once, before its file is read.
-        if let c = model.libraryCursor {
-            if let n = model.librarySuggestion, n.path == c { return RowID.next(c).id }
-            return RowID.recent(c).id
-        }
-        if model.showsPlayer, let now = nowPlayingPath { return RowID.now(now).id }
-        guard let path = model.probe?.path, path != nowPlayingPath else { return nil }
-        if let n = model.librarySuggestion, n.path == path { return RowID.next(path).id }
-        return RowID.recent(path).id
-    }
+    // MARK: - Actions
 
     private func open(_ id: RowID) {
+        model.libraryCursor = nil
         switch id {
         case .now:
             model.playerVisible = true
@@ -186,7 +209,7 @@ struct LibraryPanel: View {
         case .now:
             model.playerVisible = true
         case .next(let path):
-            if nowPlayingPath != nil { model.playNext(); return }
+            if model.showsPlayer, model.canControl, model.upNext?.path == path { model.playNext(); return }
             if let e = entry(path) { model.playNow(e); return }
             Task {
                 await model.openFile(path: path)
@@ -236,18 +259,11 @@ private struct ListRow {
     var entry: HistoryEntry? = nil
 }
 
-/// Row identity for the selection highlight: the same file can appear as Up
-/// Next and in Recent, so the section is part of the id.
+/// What a row is. A file has one row at most, so its path identifies it.
 private enum RowID {
     case now(String), next(String), recent(String)
 
-    var id: String {
-        switch self {
-        case .now(let p): return "now:" + p
-        case .next(let p): return "next:" + p
-        case .recent(let p): return "recent:" + p
-        }
-    }
+    var id: String { path }
 
     var path: String {
         switch self {

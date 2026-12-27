@@ -9,30 +9,35 @@ struct ReadyRemote: View {
 
     var body: some View {
         let resume = model.resumeEntry?.resumePosition
+        let start = model.readyPosition ?? 0
         let duration = max(1, probe.durationS ?? 1)
-        let audio = model.selectedAudio
-        let converted = model.stereo || audio?.mode == "transcode"
 
         VStack(alignment: .leading, spacing: 18) {
             NowCard(fileName: probe.displayName, nameInfo: probe.nameInfo,
                     poster: model.heroPoster,
-                    detail: [Fmt.clock(probe.durationS), probe.video?.hdr == true ? "HDR" : nil].compactMap { $0 }
-                        .joined(separator: " · "),
+                    detail: Fmt.clock(probe.durationS),
+                    left: probe.durationS.map { max(0, $0 - start) },
                     badges: FormatBadges.make(width: probe.video?.width, height: probe.video?.height,
-                                              hdr: probe.video?.hdr == true, videoCodec: probe.video?.codec,
-                                              reencode: model.willReencodeVideo,
-                                              audioCodec: converted ? (model.stereo ? "aac" : "eac3") : audio?.codec,
-                                              channels: model.stereo ? 2 : audio?.channels,
-                                              subtitles: model.subtitleID != 0))
+                                              hdr: probe.video?.hdr == true,
+                                              reencode: model.willReencodeVideo))
 
             VStack(spacing: 6) {
-                // Click or drag to start playing right there.
-                Filmstrip(duration: duration, position: resume ?? 0,
-                          markers: model.markers(for: probe.path, chapters: probe.markers),
-                          interactive: model.canPlay) { model.play(startPosition: $0) }
+                // Click or drag: where Play will start.
+                Filmstrip(duration: duration, position: start,
+                          markers: model.markers(for: probe.path, chapters: probe.markers)) {
+                    model.libraryCursor = nil       // Return and Space play this file
+                    model.startPoint = min($0, max(0, duration - 30))      // not the very end
+                }
                 HStack(spacing: 4) {
-                    Text(resume.map { "Stopped at \(Fmt.clock($0))" } ?? "Not started")
-                    if let at = model.resumeEntry?.updatedAt { Text("· " + Fmt.ago(at)) }
+                    if let picked = model.startPoint {
+                        Text("Starts at \(Fmt.clock(picked))")
+                        Button("Undo") { model.startPoint = nil }
+                            .buttonStyle(.link)
+                            .help(resume.map { "Back to \(Fmt.clock($0)), where you stopped" } ?? "Back to the beginning")
+                    } else {
+                        Text(resume.map { "Stopped at \(Fmt.clock($0))" } ?? "Not started")
+                        if let at = model.resumeEntry?.updatedAt { Text("· " + Fmt.ago(at)) }
+                    }
                     Spacer()
                     Text(Fmt.clock(probe.durationS))
                 }
@@ -42,7 +47,7 @@ struct ReadyRemote: View {
             }
             .padding(.top, 6)
 
-            PlayButtons(resume: resume)
+            PlayButtons(start: model.readyPosition, picked: model.startPoint != nil)
                 .id(RemoteLayout.transportID)
                 .frame(maxWidth: .infinity)
 
@@ -51,7 +56,9 @@ struct ReadyRemote: View {
             // Always at least the player's footer (sleep timer) tall, so
             // pressing Play doesn't move the library.
             VStack(alignment: .leading, spacing: 10) {
-                if let hint = model.deviceHint {
+                if model.noTVFound {
+                    NoTVNote()
+                } else if let hint = model.deviceHint {
                     Text(hint).font(.callout).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                         .multilineTextAlignment(.center)
@@ -87,7 +94,7 @@ struct ReadyRemote: View {
 
 // MARK: - Device picker
 
-/// The Apple TV to play on, as a toolbar menu with a reachability dot.
+/// The TV to play on, as a toolbar menu with a reachability dot.
 struct DevicePicker: View {
     @Environment(AppModel.self) private var model
 
@@ -137,14 +144,15 @@ private struct DevicePickerItems: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Picker("Apple TV", selection: Binding(get: { model.selectedDeviceID ?? "" }, set: { model.selectDevice($0) })) {
+        Picker("TV", selection: Binding(get: { model.selectedDeviceID ?? "" }, set: { model.selectDevice($0) })) {
             ForEach(model.devices) { d in
                 Label { Text(d.menuTitle) } icon: { d.deviceKind.icon }.tag(d.id)
             }
         }
         .pickerStyle(.inline)
         .labelsHidden()
-        if model.devices.isEmpty {
+        // This Mac is always listed, so it doesn't count.
+        if !model.devices.contains(where: { $0.deviceKind != .local }) {
             Text(model.scanning ? "Looking for TVs…" : "No TVs found")
         }
         Divider()
@@ -155,10 +163,49 @@ private struct DevicePickerItems: View {
 
 // MARK: - Play buttons
 
+/// Under the tiles when the search found no TV: what to check.
+private struct NoTVNote: View {
+    @Environment(AppModel.self) private var model
+    @State private var showDetails = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { showDetails.toggle() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "tv.slash").foregroundStyle(.orange)
+                    Text(model.devicesError == nil ? "No TV found" : "Couldn’t look for TVs")
+                    Image(systemName: "info.circle").foregroundStyle(.tertiary)
+                }
+            }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showDetails, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let error = model.devicesError { Text(error).textSelection(.enabled) }
+                    Text("Is the TV on, and on the same network as this Mac?")
+                    Text("Is Luftbro switched on in System Settings → Privacy & Security → Local Network?")
+                    Text("A VPN can hide the TV from the Mac.")
+                }
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(14)
+                .frame(width: 340, alignment: .leading)
+            }
+            Button("Look Again") { Task { await model.loadDevices(.refresh) } }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tint)
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity)
+    }
+}
+
 /// One primary action: Resume (or Play), Start Over beside it.
 private struct PlayButtons: View {
     @Environment(AppModel.self) private var model
-    let resume: Double?
+    /// Where it starts (nil: the beginning), and whether that was picked on the timeline.
+    let start: Double?
+    let picked: Bool
 
     var body: some View {
         let pair = model.selectedDevice?.needsPairing == true
@@ -170,7 +217,7 @@ private struct PlayButtons: View {
                 // Not a Group: an empty one has no frame, and Play would go left.
                 ZStack(alignment: .trailing) {
                     Color.clear.frame(height: 0)
-                    if resume != nil {
+                    if start != nil {
                         Button("Start Over") { model.play() }
                             .controlSize(.large)
                             .buttonBorderShape(.capsule)
@@ -180,9 +227,10 @@ private struct PlayButtons: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                if let resume {
-                    primary("\(pair ? "Pair & Resume" : "Resume") \(Fmt.clock(resume))") { model.play(startPosition: resume) }
-                        .help("Continue where you left off (⌘↩)")
+                if let start {
+                    let verb = picked ? "Play from" : "Resume"
+                    primary("\(pair ? "Pair & \(verb)" : verb) \(Fmt.clock(start))") { model.play(startPosition: start) }
+                        .help(picked ? "Start at the point picked on the timeline (⌘↩)" : "Continue where you left off (⌘↩)")
                 } else {
                     primary(pair ? "Pair & Play" : "Play") { model.play() }
                         .help("Start streaming (⌘↩)")

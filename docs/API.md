@@ -24,7 +24,7 @@ LUFTBRO_READY {"port": 51234, "token": "b7Qk…"}
 ```
 The backend exits when its stdin is closed (i.e. when the app quits), so the
 app should keep a pipe to the child's stdin open. Backend logs go to stderr.
-`GET /api/health` → `{"ok": true, "version": "1.3", "missing_tools": []}`.
+`GET /api/health` → `{"ok": true, "version": "1.4", "missing_tools": []}`.
 
 ### Only the app may talk to the backend
 
@@ -349,7 +349,8 @@ pass runs in the background and replaces it for later plays.
 
 ### `/api/subtitles/…`
 
-Subtitles from OpenSubtitles.com (`opensubs.py`). The backend keeps the session token in memory only.
+Subtitles from OpenSubtitles.com (`opensubs.py`). The backend keeps the username and password until
+`logout` (config folder, 0600) and renews the session token by itself; `signed_in` is true while it has either.
 Problems come as status 200 with `{"ok": false, "error": "<text to show>", "reason": "sign_in" | "quota" | null}`.
 
 - `GET account` → `{"available": true, "signed_in": true, "username": "…", "remaining": 19}`. `available` is

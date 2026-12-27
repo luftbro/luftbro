@@ -56,8 +56,6 @@ extension AppModel {
         } else if autoNextAt != end {
             autoNextAt = end
         }
-        // Space pauses during the countdown, it doesn't skip ahead.
-        if activeMarker == .credits { markerTakesSpace = false }
         if phase == .playing, let at = autoNextAt, p >= at { startNextByItself() }
     }
 

@@ -2,17 +2,14 @@ import AppKit
 
 /// Skip Intro and Next Episode, as on the streaming services: where the file's chapters say
 /// the intro or the end credits are, the remote (and the This Mac picture)
-/// offer a button. Space runs it during its first seconds, ⏭ (media key,
-/// Control Center) any time it shows.
+/// offer a button, which Return and ⏭ (media key, Control Center) run too.
+/// Space only ever pauses.
 enum PlaybackMarker: Equatable {
     case intro(end: Double)
     case credits
 }
 
 extension AppModel {
-    /// How long Space runs the button after it appears; then it pauses again.
-    static let markerSpaceSeconds: TimeInterval = 10
-
     /// The intro or credits the playhead is in, when there is something to do.
     var activeMarker: PlaybackMarker? {
         guard canControl, !isStarting, let p = displayPosition, let m = sessionMarkers else { return nil }
@@ -20,7 +17,7 @@ extension AppModel {
         if let i = m.intro, let end = i.end, p >= i.start, p < end - 3 { return .intro(end: end) }
         // Whenever the remote offers Up Next: from the credits when the file
         // says where they are, else the last 2½ minutes. The This Mac picture,
-        // Space and ⏭ then always agree with the remote.
+        // Return and ⏭ then always agree with the remote.
         if showUpNextCard { return .credits }
         return nil
     }
@@ -86,31 +83,23 @@ extension AppModel {
         case nil:
             break
         }
-        markerTakesSpace = false
         markerRanAt = Date()
     }
 
-    /// After each state update: a marker that just appeared takes Space for a while.
+    /// After each state update.
     func followMarker() {
         followDetectedMarkers()
         defer { followAutoNext() }
         let now = activeMarker
         guard now != shownMarker else { return }
         shownMarker = now
-        markerSpaceToken += 1
-        markerTakesSpace = now != nil
         localPlayer.setMarkerShown(now != nil)
         guard let now else { return }
         // VoiceOver: the button appears without focus moving there.
-        Self.announce(now != .credits ? "Intro. Press Space to skip it."
+        Self.announce(now != .credits ? "Intro. Press Return to skip it."
                       : asksStillWatching || !UserDefaults.standard.bool(forKey: Self.autoNextKey)
-                      ? "Next episode available. Press Space to play it."
+                      ? "Next episode available. Press Return to play it."
                       : "The next episode starts by itself. Press Cancel to stop it.")
-        let token = markerSpaceToken
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.markerSpaceSeconds) { [weak self] in
-            guard let self, self.markerSpaceToken == token else { return }
-            self.markerTakesSpace = false
-        }
     }
 
     /// A VoiceOver announcement (nothing happens without VoiceOver).
@@ -120,13 +109,24 @@ extension AppModel {
                                         .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
-    /// Space where it plays or pauses the session: the new marker's button instead.
-    func spaceRunsMarker() -> Bool {
-        // A second press right after (Space, Space) must not pause the episode
-        // that is ending or the next one starting.
-        if Date().timeIntervalSince(markerRanAt) < 2 { return true }
-        guard markerTakesSpace, activeMarker != nil else { return false }
-        runMarker()
+    /// Esc with the library's keys: drops the highlight, else the countdown to
+    /// the next episode, else goes back from another file to what plays.
+    func stepBack() -> Bool {
+        if libraryCursor != nil {
+            libraryCursor = nil
+        } else if showsPlayer, showUpNextCard, !goingToNext {
+            dismissUpNext()
+        } else if !showsPlayer, nowPlayingPath != nil {
+            playerVisible = true
+        } else {
+            return false
+        }
         return true
+    }
+
+    /// Return in the main window runs the marker's button: nothing else there
+    /// (a row highlighted with ↑ / ↓, a control Tab moved to) has the key.
+    var returnRunsMarker: Bool {
+        showsPlayer && keyFocus == .library && libraryCursor == nil && activeMarker != nil
     }
 }

@@ -216,20 +216,17 @@ private struct MarkerButton: View {
                         Text(!credits ? "Skip Intro" : countdown.map { "Next Episode in \($0) s" } ?? "Next Episode")
                             .monospacedDigit()
                         if countdown == nil {
-                            // Faded, not removed: the button keeps its size.
-                            Text("Space")
+                            Text("Return")
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.white.opacity(0.6)))
-                                .opacity(model.markerTakesSpace ? 1 : 0)
                         }
                     }
                 }
                 .buttonStyle(.plain)
-                .help(credits ? "Play the next episode (⏭)" : "Skip the intro (⏭)")
+                .help(credits ? "Play the next episode (Return or ⏭)" : "Skip the intro (Return or ⏭)")
             }
-            .animation(.easeOut(duration: 0.3), value: model.markerTakesSpace)
         }
     }
 

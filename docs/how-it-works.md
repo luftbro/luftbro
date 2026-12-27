@@ -167,8 +167,9 @@ remote, or another app taking over), Luftbro stops and keeps your place.
   season and episode), the language, and a fingerprint made from the file's size
   and its first and last 64 KB. The file's name isn't sent. They see your IP
   address, as any website does. Nothing goes to them before you sign in, and
-  after that only when you open the search window. The password is kept in the
-  macOS keychain.
+  after that only when you open the search window. The password is kept in
+  `~/.config/luftbro`, in a file only your user account can read, until you
+  sign out.
 - Nothing else. Luftbro has no account of its own and no analytics.
 
 On the Mac itself, the backend's local API only answers requests that carry a

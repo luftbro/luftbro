@@ -10,11 +10,14 @@ import AppKit
 /// speed so the encoder side can be seen too.
 ///
 /// LUFTBRO_MOCK_SPEED=N runs the simulation N× faster than wall time.
+/// LUFTBRO_MOCK_BADSTARTS=N fails the first N starts; LUFTBRO_MOCK_CRASH=N
+/// has the first N running backends stop by themselves after 6 s.
 @MainActor
 final class MockBackend: Backend {
     let isMock = true
     var onUnexpectedExit: ((String, String) -> Void)?
 
+    private static var starts = 0
     private let speed: Double
     private let failAt: Int? = ProcessInfo.processInfo.environment["LUFTBRO_MOCK_FAIL"].flatMap(Int.init)
     private var seq = 1000
@@ -103,6 +106,15 @@ final class MockBackend: Backend {
 
     func start() async throws {
         try? await Task.sleep(nanoseconds: 300_000_000)
+        func wanted(_ name: String) -> Int { ProcessInfo.processInfo.environment[name].flatMap(Int.init) ?? 0 }
+        Self.starts += 1
+        print("[mock] backend start \(Self.starts)")
+        if Self.starts <= wanted("LUFTBRO_MOCK_BADSTARTS") { throw BackendError.launch("Simulated failed start.", log: "") }
+        if Self.starts <= wanted("LUFTBRO_MOCK_CRASH") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                MainActor.assumeIsolated { self.onUnexpectedExit?("Simulated crash.", "") }
+            }
+        }
         log("info", "app", "Mock backend started (simulated data, nothing is sent to a TV)")
     }
 
@@ -284,6 +296,11 @@ final class MockBackend: Backend {
             if ra != rb { return ra < rb }
             return (a.element.rttMs ?? .infinity, a.offset) < (b.element.rttMs ?? .infinity, b.offset)
         }.map(\.element)
+        // LUFTBRO_MOCK_NOTV=1: only This Mac is found.
+        if ProcessInfo.processInfo.environment["LUFTBRO_MOCK_NOTV"] == "1" {
+            return DevicesResponse(scanning: false, devices: [
+                Device(id: "local", name: "This Mac", kind: "local", paired: true, pairingRequired: false, status: "online")])
+        }
         return DevicesResponse(scanning: false, devices: sorted)
     }
 

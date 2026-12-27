@@ -11,12 +11,12 @@ import AppKit
 /// it), diagwin (drawer open, tab unchanged), do-arrowright3 / do-arrowleft
 /// (synthesized arrow keys to the player), do-pause (toggle pause), do-space (the key),
 /// do-playrecent (play the first recent file), do-seek75, do-libdown /
-/// do-libup (the library's ↓ / ↑), do-stop, do-return (play the selection),
+/// do-libup (the library's ↓ / ↑), do-stop, do-return (the key), do-startat600 (pick the start on the ready screen),
 /// do-fixtiming / do-fixtiming3 (Fix Subtitle Timing, on subtitle track 3),
 /// do-openrecent1, do-openmatchQuiet (by name), do-darkinfo (the ⓘ beside
 /// Darken Mac screen, open), do-backspace (⌫, the key), do-libend / do-libhome,
 /// do-showall (Show All / Show Fewer), do-liblog (prints the library's rows
-/// and selection), do-front or do-moveplayer. The app quits after the last
+/// and selection), do-menuSettings… (a menu bar item), do-key48 (a key by its code), do-front or do-moveplayer. The app quits after the last
 /// snapshot when LUFTBRO_SNAPSHOT_QUIT=1.
 @MainActor
 enum Snapshotter {
@@ -154,6 +154,36 @@ enum Snapshotter {
             NSApp.postEvent(ev, atStart: false)
             return
         }
+        // A menu bar item by its title ("menuSettings…", "menuAbout Luftbro").
+        if action.hasPrefix("menu") {
+            let title = String(action.dropFirst(4))
+            for menu in (NSApp.mainMenu?.items ?? []).compactMap(\.submenu) {
+                menu.update()
+                let i = menu.indexOfItem(withTitle: title)
+                if i >= 0 { menu.performActionForItem(at: i); return }
+            }
+            print("[snapshot] no menu item \(title)")
+            fflush(stdout)
+            return
+        }
+        // Any key without modifiers, by its code ("key48": Tab, "key53": Esc).
+        if action.hasPrefix("key"), let code = UInt16(action.dropFirst(3)), let w = mainWindow,
+           let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                     context: nil, characters: "", charactersIgnoringModifiers: "",
+                                     isARepeat: false, keyCode: code) {
+            NSApp.postEvent(ev, atStart: false)
+            return
+        }
+        // Return, the key.
+        if action == "return", let w = mainWindow,
+           let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                     context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                                     isARepeat: false, keyCode: 36) {
+            NSApp.postEvent(ev, atStart: false)
+            return
+        }
         // Find Subtitles Online: open it, sign in with a password, pick the n-th result.
         if action == "findsubs" { AppModel.current?.findSubtitlesOnline(); return }
         if action.hasPrefix("subsignin"), let s = AppModel.current?.subtitleSearch {
@@ -189,7 +219,7 @@ enum Snapshotter {
         }
         if action == "liblog", let m = AppModel.current {
             func name(_ p: String?) -> String { p.map { ($0 as NSString).lastPathComponent } ?? "-" }
-            print("[snapshot] library: recents=\(m.recents.count) rows=\(m.libraryRows.count) loaded=\(name(m.probe?.path)) resume=\(Fmt.clock(m.resumeEntry?.resumePosition)) cursor=\(name(m.libraryCursor)) playing=\(name(m.nowPlayingPath)) suggested=\(name(m.librarySuggestion?.path)) lastPlayed=\(name(m.lastPlayed?.path)) lastFile=\(name(UserDefaults.standard.string(forKey: "lastFilePath")))")
+            print("[snapshot] library: recents=\(m.recents.count) rows=\(m.libraryRows.count) loaded=\(name(m.probe?.path)) resume=\(Fmt.clock(m.resumeEntry?.resumePosition)) cursor=\(name(m.libraryCursor)) playing=\(name(m.nowPlayingPath)) next=\(name(m.libraryNext?.path)) top=\(name(m.topPath)) device=\(m.selectedDevice?.displayName ?? "-") start=\(Fmt.clock(m.readyPosition)) lastFile=\(name(UserDefaults.standard.string(forKey: "lastFilePath")))")
             print("[snapshot]   " + m.libraryRows.map { name($0) }.joined(separator: " | "))
             fflush(stdout)
             return
@@ -212,7 +242,6 @@ enum Snapshotter {
             }
             return
         }
-        if action == "return" { AppModel.current?.playLibrarySelection(); return }
         // Open the n-th Recent entry (0 = top), as a click does.
         if action.hasPrefix("openrecent"), let n = Int(action.dropFirst(10)) {
             guard let m = AppModel.current, m.recents.indices.contains(n) else { return }
@@ -286,6 +315,7 @@ enum Snapshotter {
             }
             return
         }
+        if action.hasPrefix("startat"), let t = Double(action.dropFirst(7)) { AppModel.current?.startPoint = t; return }
         if action.hasPrefix("seek"), let t = Double(action.dropFirst(4)) {
             AppModel.current?.seek(to: t)
             return

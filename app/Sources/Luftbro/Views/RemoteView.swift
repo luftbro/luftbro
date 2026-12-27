@@ -152,12 +152,14 @@ private struct RemoteColumn: View {
 
 // MARK: - Now card
 
-/// Poster, title, "Season 6 · Episode 3" and the format badges.
+/// Poster, title, "Season 6 · Episode 3", and when it ends.
 struct NowCard: View {
     let fileName: String
     var nameInfo: NameInfo? = nil
     let poster: NSImage?
     let detail: String?             // shown when the file is not an episode (length, …)
+    /// Seconds from where it is, or would start, to its end; nil: not playing on.
+    let left: Double?
     let badges: [FormatBadge]
 
     var body: some View {
@@ -181,6 +183,8 @@ struct NowCard: View {
             }
             Spacer(minLength: 0)
         }
+        .contentShape(Rectangle())
+        .contextMenu { TopFileMenu() }
     }
 
     private func info(_ headline: String, name: MediaName, detail: String, reserve: Bool) -> some View {
@@ -198,8 +202,12 @@ struct NowCard: View {
             } else if !detail.isEmpty {
                 Text(detail).font(.callout).foregroundStyle(.washSecondary)
             }
-            FormatBadges(badges: badges)
-                .padding(.top, 2)
+            HStack(spacing: 8) {
+                if let left { EndsLabel(left: left) }
+                FormatBadges(badges: badges)
+            }
+            .frame(minHeight: 18)       // as tall without badges as with them
+            .padding(.top, 2)
         }
     }
 }
@@ -219,7 +227,8 @@ struct PosterTile: View {
 
     var body: some View {
         ZStack {
-            // The label stays underneath: the picture fades in over it.
+            // The picture fades in over the label, which then goes: in a dimmed
+            // row it would show through.
             Color.primary.opacity(0.09)
             Text(Self.label(Fmt.name(fileName, nameInfo)))
                 .font(large ? .headline : .caption2.weight(.semibold))
@@ -227,6 +236,8 @@ struct PosterTile: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .padding(.horizontal, 4)
+                .opacity(image == nil ? 1 : 0)
+                .animation(image == nil ? nil : .linear(duration: 0.1).delay(0.6), value: image == nil)
             FadingImage(image: image, gravity: .resizeAspectFill, duration: 0.6)
         }
         .frame(width: width, height: height)
@@ -242,7 +253,53 @@ struct PosterTile: View {
     }
 }
 
-/// "1080p", "HEVC", "E-AC-3 5.1", "CC" … — what the TV gets, at a glance.
+/// Right-click on the film at the top: it has no row in the library.
+private struct TopFileMenu: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let path = model.topPath {
+            Button("Show in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            }
+            if model.canRemoveFromRecents(path) {
+                Button("Remove from Recent") { model.removeFromRecents(path) }
+            }
+        }
+    }
+}
+
+/// "Ends 22:41", if it plays on from here.
+private struct EndsLabel: View {
+    let left: Double
+    @State private var end = Date.distantPast
+
+    var body: some View {
+        // Every minute: before Play and while paused the end moves with the clock.
+        TimelineView(.everyMinute) { context in
+            Text("Ends \(shown.formatted(date: .omitted, time: .shortened))")
+                .font(.callout)
+                .foregroundStyle(.washSecondary)
+                .monospacedDigit()
+                .fixedSize()
+                .onChange(of: context.date) { follow() }
+        }
+        .onChange(of: left) { follow() }
+        .onAppear { follow() }
+    }
+
+    private var shown: Date { end == .distantPast ? Date().addingTimeInterval(left) : end }
+
+    /// The reported position is a second off now and then: only a real
+    /// difference counts, or the minute would flicker between two values.
+    private func follow() {
+        let new = Date().addingTimeInterval(left)
+        if abs(new.timeIntervalSince(end)) > 20 { end = new }
+    }
+}
+
+/// "4K", "HDR", "Re-encode": what is worth knowing at a glance. Codecs and
+/// channels are in the track menus and Diagnostics.
 struct FormatBadge: Hashable {
     var text: String
     var warning = false             // costs something (re-encode)
@@ -266,22 +323,12 @@ struct FormatBadges: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Badges for a video: resolution, HDR, codec, audio, subtitles.
-    static func make(width: Int?, height: Int?, hdr: Bool, videoCodec: String?, reencode: Bool,
-                     audioCodec: String?, channels: Int?, subtitles: Bool) -> [FormatBadge] {
+    static func make(width: Int?, height: Int?, hdr: Bool, reencode: Bool) -> [FormatBadge] {
         var out: [FormatBadge] = []
         let w = width ?? 0, h = height ?? 0
         if w >= 3800 || h >= 2100 { out.append(.init(text: "4K")) }
-        else if w >= 1900 || h >= 1000 { out.append(.init(text: "1080p")) }
-        else if w >= 1260 || h >= 700 { out.append(.init(text: "720p")) }
-        else if w > 0 { out.append(.init(text: "SD")) }
         if hdr { out.append(.init(text: "HDR")) }
-        if let c = videoCodec { out.append(.init(text: Fmt.codec(c))) }
         if reencode { out.append(.init(text: "Re-encode", warning: true)) }
-        if let a = audioCodec {
-            out.append(.init(text: [Fmt.codec(a), channelText(channels)].compactMap { $0 }.joined(separator: " ")))
-        }
-        if subtitles { out.append(.init(text: "CC")) }
         return out
     }
 
@@ -463,8 +510,8 @@ struct Filmstrip: View {
         .accessibilityAdjustableAction { dir in
             guard interactive else { return }
             switch dir {
-            case .increment: model.skip(30)
-            case .decrement: model.skip(-10)
+            case .increment: model.showsPlayer ? model.skip(30) : onSeek(min(duration, position + 30))
+            case .decrement: model.showsPlayer ? model.skip(-10) : onSeek(max(0, position - 10))
             @unknown default: break
             }
         }
@@ -926,7 +973,7 @@ struct EmptyDropView: View {
             .transition(.opacity)
             Text("Drop a video or press ⌘O")
                 .font(.title3.weight(.semibold))
-            Text("Or pick something from the library. MKV files are remuxed on the fly and streamed to your Apple TV.")
+            Text("It plays on your TV. The files you’ve played are listed below.")
                 .multilineTextAlignment(.center)
                 .font(.callout)
                 .foregroundStyle(.washSecondary)

@@ -2,8 +2,11 @@
 
 Nothing here runs by itself: a search or a download is always one the user
 asked for, and only while signed in to their own (free) account, which is
-whose daily downloads are used. The password goes to OpenSubtitles once and
-isn't kept; the token they answer with lives in memory only.
+whose daily downloads are used. Their token lasts a day and lives in memory
+only; the username and password are kept until Sign Out in the config dir
+(opensubtitles.json, readable by this user only, as the Apple TV pairing is),
+to sign in again with. Not in the keychain: an ad-hoc signed app is another
+app to it after every update, and can't read what the last version saved.
 
 A search sends the film's hash (its size and a sum of its first and last
 64 KiB) and its title, season and episode as Luftbro reads them from the name,
@@ -14,6 +17,7 @@ where any player finds it, or in the config dir when that folder can't be
 written to.
 """
 
+import json
 import os
 import re
 import struct
@@ -25,7 +29,7 @@ from urllib.parse import urlparse
 import requests
 
 from . import __version__, names
-from .config import config_dir
+from .config import config_dir, write_private_json
 
 API_URL = "https://api.opensubtitles.com/api/v1"
 # Identifies the app, as OpenSubtitles requires of each one; it is no secret
@@ -249,6 +253,18 @@ class OpenSubtitles:
         self._lock = threading.Lock()
         self._forget()
 
+    @staticmethod
+    def _saved_file():
+        return config_dir() / "opensubtitles.json"
+
+    def _saved(self):
+        """(username, password) as last signed in with, or None."""
+        try:
+            data = json.loads(self._saved_file().read_text())
+            return data["username"], data["password"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
     def _forget(self):
         self.token = None
         self.base = None
@@ -259,8 +275,9 @@ class OpenSubtitles:
         return os.environ.get("LUFTBRO_OPENSUBTITLES_KEY") or API_KEY
 
     def account(self):
-        return {"available": bool(self.key), "signed_in": self.token is not None,
-                **(self.user or {"username": None, "remaining": None, "allowed": None, "resets_at": None})}
+        saved = self._saved() if self.token is None else None
+        return {"available": bool(self.key), "signed_in": self.token is not None or saved is not None,
+                **(self.user or {"username": saved and saved[0], "remaining": None, "allowed": None, "resets_at": None})}
 
     def login(self, username, password):
         with self._lock:
@@ -286,6 +303,10 @@ class OpenSubtitles:
                 self.user["allowed"] = data.get("allowed_downloads", self.user["allowed"])
             except SubtitleServiceError:
                 pass                # only the count is missing
+        try:
+            write_private_json(self._saved_file(), {"username": username, "password": password})
+        except OSError:
+            pass                    # signed in all the same, until Luftbro quits
         return self.account()
 
     def logout(self):
@@ -296,10 +317,38 @@ class OpenSubtitles:
                 except SubtitleServiceError:
                     pass            # the token is dropped here all the same
             self._forget()
+            self._saved_file().unlink(missing_ok=True)
         return self.account()
 
+    def _signed_in(self, call):
+        """`call()`, signing in with the saved password first when there is no
+        token, and once more when OpenSubtitles says it has expired."""
+        fresh = self.token is None
+        if fresh:
+            self._sign_in_again()
+        try:
+            return call()
+        except SubtitleServiceError as e:
+            if fresh or e.reason != "sign_in":
+                raise
+            self._sign_in_again()
+            return call()
+
+    def _sign_in_again(self):
+        saved = self._saved()
+        if saved is None:
+            raise SubtitleServiceError("Sign in to OpenSubtitles first.", "sign_in")
+        try:
+            self.login(*saved)
+        except SubtitleServiceError as e:
+            if e.reason == "sign_in":       # changed there: never tried again
+                self._saved_file().unlink(missing_ok=True)
+            raise
+
     def search(self, media, languages):
-        self._need_sign_in()
+        return self._signed_in(lambda: self._search(media, languages))
+
+    def _search(self, media, languages):
         params = search_params(media, languages)
         body = self._body(self._request("GET", "/subtitles", params=params))
         if not body.get("data") and params.pop("year", None):
@@ -322,7 +371,9 @@ class OpenSubtitles:
 
     def download(self, file_id):
         """The subtitle file's content (UTF-8 SRT). Uses one of the day's downloads."""
-        self._need_sign_in()
+        return self._signed_in(lambda: self._download(file_id))
+
+    def _download(self, file_id):
         r = self._request("POST", "/download", json={"file_id": int(file_id), "sub_format": "srt"})
         try:
             info = r.json()
@@ -355,10 +406,6 @@ class OpenSubtitles:
         return content
 
     # ---- HTTP -------------------------------------------------------------
-
-    def _need_sign_in(self):
-        if not self.token:
-            raise SubtitleServiceError("Sign in to OpenSubtitles first.", "sign_in")
 
     def _agent(self):
         return f"Luftbro v{__version__}"

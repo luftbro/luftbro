@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import os
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -91,21 +92,25 @@ final class AppModel {
     var stereo = false
     var recents: [HistoryEntry] = []
     /// Show All under Recent (AppModel+Recents.swift); each launch starts with the short list.
-    var showsAllRecents = false
+    var showsAllRecents = false {
+        didSet { if let c = libraryCursor, !libraryRows.contains(c) { libraryCursor = nil } }
+    }
     /// Being removed: hidden from the list until the backend has done it.
     @ObservationIgnored var removingRecents: Set<String> = []
     /// Removed since launch and not opened again: never suggested.
     var removedRecents: Set<String> = []
     @ObservationIgnored var recentsRemovals = 0
-    /// Where the loaded file's row was before it was removed: ↑ / ↓ go on from there.
-    @ObservationIgnored var libraryGap: (path: String, row: Int)?
-    /// The file ↑ / ↓ moved to, being read.
-    @ObservationIgnored var libraryOpenTask: Task<Void, Never>?
     /// Set when the selected file can be resumed (from probe `resume` or Recents).
     var resumeEntry: HistoryEntry?
+    /// Where Play starts the loaded file, picked on the ready screen's timeline.
+    var startPoint: Double?
+    /// Where Play starts it: the picked point, else where it was left.
+    var readyPosition: Double? { startPoint ?? resumeEntry?.resumePosition }
     var devices: [Device] = []
     var scanning = false
     var devicesError: String?
+    /// The first list of TVs has arrived (or failed): before that nothing is missing.
+    private var devicesListed = false
     var selectedDeviceID: String?
     var startingPlayback = false
     var alert: AlertInfo?
@@ -208,21 +213,43 @@ final class AppModel {
         await connect()
     }
 
-    private func connect() async {
+    /// Failed starts and crashes, for Console: the window shows only the last one.
+    private static let backendLog = Logger(subsystem: "com.luftbro.app", category: "backend")
+    @ObservationIgnored private var restartedAt = Date.distantPast
+
+    /// It stopped by itself: started again, unless that just happened (then
+    /// it would only go round in circles). A film stops, and is ready to resume.
+    private func backendExited(_ message: String, log: String) {
+        Self.backendLog.error("\(message, privacy: .public)\n\(log, privacy: .public)")
+        pollTask?.cancel()
+        guard Date().timeIntervalSince(restartedAt) > 60 else {
+            backendStatus = .failed(message: message, log: log)
+            return
+        }
+        restartedAt = Date()
+        Task { await restartBackend() }
+    }
+
+    /// A start that fails is tried once more before anything is said.
+    private func connect(retry: Bool = true) async {
         backendStatus = .starting
         backendGeneration += 1
         backend.onUnexpectedExit = { [weak self] msg, log in
-            self?.pollTask?.cancel()
-            self?.backendStatus = .failed(message: msg, log: log)
+            self?.backendExited(msg, log: log)
         }
         do {
             try await backend.start()
             backendStatus = .running
-        } catch let e as BackendError {
-            backendStatus = .failed(message: e.localizedDescription, log: e.log)
-            return
         } catch {
-            backendStatus = .failed(message: error.localizedDescription, log: "")
+            let log = (error as? BackendError)?.log ?? ""
+            Self.backendLog.error("Start failed: \(error.localizedDescription, privacy: .public)\n\(log, privacy: .public)")
+            if retry {
+                await backend.stop()
+                backend = isMock ? MockBackend() : LiveBackend()
+                await connect(retry: false)
+            } else {
+                backendStatus = .failed(message: error.localizedDescription, log: log)
+            }
             return
         }
         startPolling()
@@ -589,13 +616,21 @@ final class AppModel {
     /// "Looking…"), or the line would come and go at every launch.
     var deviceHint: String? {
         guard let d = selectedDevice else {
-            return scanning ? nil : "Choose an Apple TV in the pill above."
+            return scanning || !devicesListed ? nil : "Choose a TV at the top left."
         }
         switch d.reachability {
-        case .offline: return "\(d.displayName) is offline — choose another Apple TV, or switch it on and scan."
+        case .offline: return "\(d.displayName) is offline — choose another TV, or switch it on and scan."
         case .notResponding: return "\(d.displayName) isn’t responding; Play will try to wake it."
         case .online: return nil
         }
+    }
+
+    /// The search found no TV to play on, and This Mac wasn't chosen instead.
+    var noTVFound: Bool {
+        guard devicesListed, !scanning else { return false }
+        if devicesError != nil && devices.isEmpty { return true }
+        guard !devices.contains(where: { $0.deviceKind != .local }) else { return false }
+        return selectedDevice == nil || !userPickedDevice
     }
 
     var canPlay: Bool {
@@ -635,6 +670,7 @@ final class AppModel {
         openSeq += 1
         let seq = openSeq
         probing = true
+        playWhenOpened = false
         probeError = nil
         upNextAfter = nil
         defer { if seq == openSeq { probing = false } }
@@ -642,6 +678,9 @@ final class AppModel {
             let p = try await probe(path: path, within: restoring ? 4 : nil)
             guard seq == openSeq else { return }
             probe = p
+            startPoint = nil
+            // Opened over a highlighted row: Return and Space play this file.
+            if !showsPlayer { libraryCursor = nil }
             audioID = p.defaultAudio ?? p.audioTracks.first?.id ?? 1
             subtitleID = p.defaultSubtitle ?? 0
             if !p.subtitleTracks.contains(where: { $0.id == subtitleID }) { subtitleID = 0 }
@@ -663,6 +702,10 @@ final class AppModel {
             followOCR()
             followThumbnails()
             await loadRecents()      // opened files are listed in Recents too (listed ones keep their place)
+            if playWhenOpened, seq == openSeq {
+                probing = false
+                play(startPosition: readyPosition)
+            }
         } catch {
             guard seq == openSeq else { return }
             probe = nil
@@ -673,11 +716,18 @@ final class AppModel {
     }
 
     @ObservationIgnored private var openSeq = 0
+    /// Play was pressed while a file was being read.
+    @ObservationIgnored private var playWhenOpened = false
 
     /// The probe, given up after `timeout` (nil: the backend's own, a minute).
     private func probe(path: String, within timeout: TimeInterval?) async throws -> ProbeResult {
         let backend = backend
-        let work = Task { try await backend.probe(path: path) }
+        return try await Self.within(timeout) { try await backend.probe(path: path) }
+    }
+
+    private static func within(_ timeout: TimeInterval?,
+                               _ read: @escaping () async throws -> ProbeResult) async throws -> ProbeResult {
+        let work = Task { try await read() }
         guard let timeout else { return try await work.value }
         let timer = Task {
             try? await Task.sleep(for: .seconds(timeout))
@@ -691,6 +741,7 @@ final class AppModel {
 
     /// Opens now if the backend is up, otherwise right after it has started.
     func requestOpen(path: String) {
+        playerVisible = false       // what plays carries on; its bar leads back
         if backendStatus == .running { Task { await openFile(path: path) } } else { pendingOpenPath = path }
     }
 
@@ -724,33 +775,24 @@ final class AppModel {
         } catch {
             recents = []      // a backend without /api/recent: just no list
         }
-        followLastPlayed()
     }
 
-    /// The file played most recently (not only opened).
-    var lastPlayed: HistoryEntry? {
-        recents.filter { ($0.position ?? 0) > 0 || $0.watched == true }.max { ($0.updatedAt ?? 0) < ($1.updatedAt ?? 0) }
-    }
-    /// Its probe, for its next episode: read quietly, not listed as opened.
-    var lastPlayedProbe: ProbeResult?
-    @ObservationIgnored private var lastPlayedProbePath: String?
-
-    private func followLastPlayed() {
-        guard let path = lastPlayed?.path, path != lastPlayedProbePath else { return }
-        lastPlayedProbePath = path
-        Task {
-            let p = try? await backend.peek(path: path)
-            if lastPlayedProbePath == path { lastPlayedProbe = p }
-        }
-    }
-
-    /// On launch: restore the newest unfinished item into Setup (never auto-plays).
+    /// On launch: the newest file, ready to play (never auto-plays). One
+    /// watched to the end gives way to the show's next episode.
     private func restoreLastSession() async {
         await loadRecents()
-        if let newest = recents.first, newest.resumePosition != nil {
-            await openFile(path: newest.path, history: newest, restoring: true)
-        } else if recents.isEmpty, let last = UserDefaults.standard.string(forKey: "lastFilePath"),
-                  await Self.exists(last) {
+        if let newest = recents.first {
+            if newest.watched != true {
+                await openFile(path: newest.path, history: newest, restoring: true)
+            } else {
+                let backend = backend
+                let finished = try? await Self.within(4) { try await backend.peek(path: newest.path) }
+                if probe == nil, !probing, let next = finished?.next {
+                    await openFile(path: next.path, history: recents.first { $0.path == next.path }, restoring: true)
+                    if probe?.path == next.path { upNextAfter = Fmt.name(newest.name ?? next.displayName, newest.nameInfo).title }
+                }
+            }
+        } else if let last = UserDefaults.standard.string(forKey: "lastFilePath"), await Self.exists(last) {
             await openFile(path: last, restoring: true)
         }
         if probe == nil { launchLook = nil }        // nothing restored: no colours to keep
@@ -786,11 +828,13 @@ final class AppModel {
     func loadDevices(_ query: DeviceQuery) async {
         if query == .probe && scanning { return }   // a full scan is already running
         if query != .probe { scanning = true; devicesError = nil }
-        defer { if query != .probe { scanning = false } }
+        defer { if query != .probe { scanning = false; devicesListed = true } }
         do {
             let r = try await backend.devices(query)
             let fresh = r.devices ?? []
-            devices = query == .probe ? Self.stableMerge(old: devices, new: fresh) : fresh
+            let merged = query == .probe ? Self.stableMerge(old: devices, new: fresh) : fresh
+            // The TVs first, This Mac last.
+            devices = merged.filter { $0.deviceKind != .local } + merged.filter { $0.deviceKind == .local }
             devicesError = nil
             autoSelectDevice()
         } catch {
@@ -828,19 +872,27 @@ final class AppModel {
     private static let pickedDeviceKey = "pickedDeviceID"
 
     private func autoSelectDevice() {
-        if let cur = selectedDevice, cur.reachability != .offline, userPickedDevice || cur.lastUsed == true || cur.reachability == .online {
+        // The one picked, also asleep or offline (the ready screen says so):
+        // the film must not start on another TV in the house unasked.
+        let pickedID = UserDefaults.standard.string(forKey: Self.pickedDeviceKey)
+        if !userPickedDevice || selectedDevice == nil, let picked = devices.first(where: { $0.id == pickedID }) {
+            selectedDeviceID = picked.id
+            userPickedDevice = true
             return
         }
-        let online = devices.filter { $0.reachability == .online }
-        let picked = UserDefaults.standard.string(forKey: Self.pickedDeviceKey)
-        let pick = online.first { $0.id == picked }
-            ?? online.first { $0.lastUsed == true }
-            ?? online.first { !$0.needsPairing }
-            ?? online.first
-            ?? devices.first { $0.reachability == .notResponding && ($0.id == picked || $0.lastUsed == true) }
+        // This Mac only stands in until there is a TV, unless it was picked.
+        if let cur = selectedDevice,
+           userPickedDevice || (cur.deviceKind != .local && cur.reachability != .offline) {
+            return
+        }
+        let tvs = devices.filter { $0.deviceKind != .local && $0.reachability != .offline }
+        let online = tvs.filter { $0.reachability == .online }
+        // The last one used may be asleep: Play wakes it.
+        let tv = tvs.first { $0.lastUsed == true } ?? online.first { !$0.needsPairing } ?? online.first
+        let pick: Device? = tv ?? devices.first { $0.deviceKind == .local && $0.reachability == .online }
         if let pick, pick.id != selectedDeviceID {
             selectedDeviceID = pick.id
-            userPickedDevice = pick.id == picked
+            userPickedDevice = false
         } else if pick == nil, selectedDevice?.reachability == .offline {
             selectedDeviceID = nil
         }
@@ -965,6 +1017,9 @@ final class AppModel {
     /// arriving together would otherwise send /api/play twice.
     /// - previousWatched: what this replaces was seen to its credits.
     func play(startPosition: Double? = nil, previousWatched: Bool = false) {
+        // The file before it is still on screen while another is read: Play
+        // means the one just opened.
+        if probing { playWhenOpened = true; return }
         guard !startingPlayback, let probe, let device = selectedDevice else { return }
         lastFailure = nil
         if device.needsPairing {
@@ -991,6 +1046,7 @@ final class AppModel {
                 } else {
                     playerVisible = true
                     upNextAfter = nil
+                    startPoint = nil
                     await pollOnce()
                     if previousWatched { await loadRecents() }
                 }
@@ -1365,18 +1421,15 @@ final class AppModel {
     /// The player offers the next episode from the start of the credits when
     /// they are known (chapters, or found in the picture), else during the
     /// last 2½ minutes. Not before known credits: with short credits that
-    /// would cover the final scene (and Space would play the next episode).
+    /// would cover the final scene (and Return would play the next episode).
     var showUpNextCard: Bool {
         guard upNext != nil, canControl, let r = remaining, let path = live?.session?.file?.path,
               upNextDismissedFor != path else { return false }
         return sessionMarkers?.credits != nil ? inCredits : r <= 150
     }
 
-    /// The marker shown now (AppModel+Markers): the first seconds after it
-    /// appears, Space runs it instead of pausing.
-    var markerTakesSpace = false
+    /// The marker shown now (AppModel+Markers).
     @ObservationIgnored var shownMarker: PlaybackMarker?
-    @ObservationIgnored var markerSpaceToken = 0
     @ObservationIgnored var markerRanAt = Date.distantPast
     /// Markers the backend found without chapters, per file (AppModel+Markers).
     var detectedMarkers: [String: Markers] = [:]
@@ -1405,21 +1458,18 @@ final class AppModel {
         return live?.session?.file?.path
     }
 
-    /// The library's Up Next: the next episode of what is playing, else of
-    /// what was played last. Not of the file clicked or arrowed to: the list
-    /// would change under the user while browsing.
-    var libraryNext: NextEpisode? {
-        if nowPlayingPath != nil { return upNext }
-        guard let last = lastPlayed?.path else { return nil }
-        if probe?.path == last { return probe?.next }
-        return lastPlayedProbe?.path == last ? lastPlayedProbe?.next : nil
-    }
+    /// The file at the top of the window: what plays, or the one ready to play.
+    var topPath: String? { showsPlayer ? live?.session?.file?.path ?? probe?.path : probe?.path }
 
-    /// The suggestion's own row at the bottom: only for an episode not listed,
-    /// and not one just removed from the list.
-    var librarySuggestion: NextEpisode? {
-        guard let next = libraryNext, next.path != nowPlayingPath, !removedRecents.contains(next.path),
-              !libraryRecents.contains(where: { $0.path == next.path }) else { return nil }
+    /// The library's Next: the episode after the one at the top. Not one just
+    /// removed from the list.
+    var libraryNext: NextEpisode? {
+        guard let top = topPath else { return nil }
+        // The same answer before and after Play: the row must not blink while
+        // the session's own tracks are being read.
+        let next = showsPlayer && sessionTracks?.path == top ? sessionTracks?.next
+            : probe?.path == top ? probe?.next : nil
+        guard let next, !removedRecents.contains(next.path) else { return nil }
         return next
     }
 
@@ -1429,15 +1479,23 @@ final class AppModel {
         mainWindowIsKey && backendStatus == .running && pairingDeviceID == nil && keyFocus == .library
     }
 
-    /// The row ↑ / ↓ moved to: while its file is still being read, or, while
-    /// something plays, the row being browsed (the player stays on screen;
-    /// Return plays it, Esc goes back to what plays).
-    var libraryCursor: String?
-
-    /// Something plays and the remote shows it: ↑ / ↓ browse instead of
-    /// opening each file (that would swap the player for another file's ready
-    /// screen and timeline, and Stop would then stop something not on screen).
-    var libraryBrowsesOnly: Bool { showsPlayer && hasSession && phase.isActive }
+    /// The row ↑ / ↓ highlight. The film at the top stays until Return or
+    /// Space plays the row; Esc drops the highlight.
+    var libraryCursor: String? {
+        didSet {
+            libraryCursorTask?.cancel()
+            guard libraryCursor != nil, libraryCursor != cursorPlayPath else { return }
+            // While something plays a highlight left behind goes by itself:
+            // much later, Return would replace the film on the TV.
+            libraryCursorTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Self.highlightSeconds))
+                guard !Task.isCancelled, let self, self.nowPlayingPath != nil else { return }
+                self.libraryCursor = nil
+            }
+        }
+    }
+    private static let highlightSeconds = 8.0
+    @ObservationIgnored private var libraryCursorTask: Task<Void, Never>?
 
     /// Return on a highlighted row: that file, until it plays.
     @ObservationIgnored var cursorPlayPath: String?
@@ -1454,19 +1512,19 @@ final class AppModel {
             if libraryCursor == path { libraryCursor = nil }
         }
     }
-    @ObservationIgnored private var libraryMoveSeq = 0
 
-    /// ↑ / ↓: the next or previous row in the library, as on screen (Recent,
-    /// then Suggested), also while something plays. A file is loaded as a click
-    /// would (playback carries on); the playing row brings the player back. A
-    /// held key steps through without reading every file on the way.
+    /// ↑ / ↓: the next or previous row in the library, as on screen. Only the
+    /// highlight moves: a file loaded at every step would leave the list for
+    /// the top of the window and shift the rows under it. ↑ from the first
+    /// row goes back to the film at the top.
     func moveLibrarySelection(by step: Int) {
-        moveLibrarySelection { i, count in
-            if let i { return i + step }
-            // The loaded file's row was removed: from between its neighbours.
-            if let gap = libraryGap, gap.path == libraryCursor ?? probe?.path { return gap.row + (step > 0 ? step - 1 : step) }
-            return step > 0 ? 0 : count - 1
+        let rows = libraryRows
+        guard !rows.isEmpty else { return }
+        guard let i = libraryCursor.flatMap({ rows.firstIndex(of: $0) }) else {
+            libraryCursor = step > 0 ? rows[0] : nil
+            return
         }
+        libraryCursor = i == 0 && step < 0 ? nil : rows[max(0, min(rows.count - 1, i + step))]
     }
 
     /// Rows Page Up / Page Down move.
@@ -1474,39 +1532,8 @@ final class AppModel {
 
     /// ⌥↑ / ⌥↓, Home / End: the first or last row.
     func moveLibrarySelection(toLast: Bool) {
-        moveLibrarySelection { _, count in toLast ? count - 1 : 0 }
-    }
-
-    /// target: the row to go to, from the current one (nil: none) and the row count.
-    private func moveLibrarySelection(_ target: (Int?, Int) -> Int) {
-        let order = libraryRows
-        guard !order.isEmpty else { return }
-        let current = libraryCursor ?? (showsPlayer ? nowPlayingPath : probe?.path)
-        let i = current.flatMap { order.firstIndex(of: $0) }
-        let j = max(0, min(order.count - 1, target(i, order.count)))
-        let path = order[j]
-        guard path != current else { return }
-        if libraryBrowsesOnly {
-            libraryMoveSeq += 1
-            libraryCursor = path == nowPlayingPath ? nil : path
-            return
-        }
-        if path == nowPlayingPath {
-            libraryMoveSeq += 1
-            libraryCursor = nil
-            playerVisible = true
-            return
-        }
-        libraryCursor = path
-        libraryMoveSeq += 1
-        let seq = libraryMoveSeq
-        libraryOpenTask = Task {
-            try? await Task.sleep(for: .milliseconds(150))
-            guard seq == libraryMoveSeq else { return }
-            playerVisible = false
-            await openFile(path: path, history: recents.first { $0.path == path })
-            if seq == libraryMoveSeq { libraryCursor = nil }
-        }
+        let rows = libraryRows
+        libraryCursor = toLast ? rows.last : rows.first
     }
 
     /// Space: pauses / resumes what plays, whatever file is on screen or
@@ -1518,8 +1545,7 @@ final class AppModel {
         if showsPlayer || nowPlayingPath != nil {
             // Still starting: nothing to pause yet, and nothing else to start.
             guard canControl else { return nowPlayingPath != nil }
-            // Skip Intro / Up Next just appeared, where they can be seen.
-            if showsPlayer, spaceRunsMarker() { return true }
+            libraryCursor = nil
             togglePause()
             return true
         }
@@ -1531,19 +1557,26 @@ final class AppModel {
     /// Enter on the ready screen: play what is selected (resumed), also when
     /// ↑ / ↓ just moved there and it is still being read.
     func playLibrarySelection() {
-        if let path = libraryCursor {
-            libraryMoveSeq += 1
+        // Only a row on screen: the highlight must never play something unseen.
+        if let path = libraryCursor, libraryRows.contains(path) {
+            // What plays, while another file is on screen: back to the player.
+            if path == nowPlayingPath {
+                libraryCursor = nil
+                playerVisible = true
+                return
+            }
             // The highlight stays on this row until it plays (or fails): cleared
             // at once, it would fall back to what still plays and jump back.
             cursorPlayPath = path
             cursorPlayAt = Date()
+            if showsPlayer, canControl, path == upNext?.path { playNext(); return }
             if let e = recents.first(where: { $0.path == path }) { playNow(e); return }
             Task {
                 await openFile(path: path)
                 if probe?.path == path { play(startPosition: resumeEntry?.resumePosition) }
             }
         } else if canPlay {
-            play(startPosition: resumeEntry?.resumePosition)
+            play(startPosition: readyPosition)
         }
     }
 

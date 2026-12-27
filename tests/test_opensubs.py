@@ -103,7 +103,8 @@ class ServiceCase(TempDirMixin, unittest.TestCase):
         FakeService.token = "token-1"
         env = mock.patch.dict(os.environ, {
             "LUFTBRO_OPENSUBTITLES_URL": f"http://127.0.0.1:{self.server.server_address[1]}",
-            "LUFTBRO_OPENSUBTITLES_KEY": "test-key"})
+            "LUFTBRO_OPENSUBTITLES_KEY": "test-key",
+            "LUFTBRO_CONFIG_DIR": str(self.make_tempdir())})
         env.start()
         self.addCleanup(env.stop)
         self.dir = self.make_tempdir()
@@ -145,13 +146,41 @@ class SignInTest(ServiceCase):
                         ("http://api.opensubtitles.com/", False), ("https://notopensubtitles.com/", False)):
             self.assertEqual(opensubs._theirs(url), ok, url)
 
-    def test_an_expired_token_asks_for_sign_in(self):
+    def saved(self):
+        return opensubs.OpenSubtitles._saved_file()
+
+    def test_an_expired_token_is_renewed(self):
         self.signed_in()
         FakeService.token = "token-2"
-        with self.assertRaises(opensubs.SubtitleServiceError) as e:
-            self.service.download(1)
-        self.assertEqual(e.exception.reason, "sign_in")
-        self.assertFalse(self.service.account()["signed_in"])
+        self.assertEqual(self.service.download(1), SRT)
+        self.assertEqual([e[1] for e in FakeService.log].count("/login"), 2)
+
+    def test_the_sign_in_outlives_the_backend(self):
+        self.signed_in()
+        self.assertEqual(self.saved().stat().st_mode & 0o777, 0o600)
+        FakeService.log = []
+        again = opensubs.OpenSubtitles()
+        account = again.account()
+        self.assertEqual((account["signed_in"], account["username"]), (True, "someone"))
+        self.assertEqual(FakeService.log, [])               # nothing sent just by looking
+        self.assertEqual(len(again.search(self.media, ["en"])), 1)
+        self.assertEqual(again.account()["remaining"], 20)
+
+    def test_sign_out_removes_the_saved_password(self):
+        self.signed_in().logout()
+        self.assertFalse(self.saved().exists())
+        self.assertFalse(opensubs.OpenSubtitles().account()["signed_in"])
+
+    def test_a_password_changed_there_is_tried_once(self):
+        self.signed_in()
+        self.saved().write_text(json.dumps({"username": "someone", "password": "old"}))
+        FakeService.log = []
+        again = opensubs.OpenSubtitles()
+        for _ in range(2):
+            with self.assertRaises(opensubs.SubtitleServiceError) as e:
+                again.search(self.media, ["en"])
+            self.assertEqual(e.exception.reason, "sign_in")
+        self.assertEqual([e[1] for e in FakeService.log], ["/login"])
 
     def test_without_a_key_it_is_off(self):
         with mock.patch.dict(os.environ, {"LUFTBRO_OPENSUBTITLES_KEY": ""}), mock.patch.object(opensubs, "API_KEY", ""):
