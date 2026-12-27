@@ -17,8 +17,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/player.png" height="420" alt="The Luftbro window while an episode plays on the Apple TV called Living Room: title and format badges, a timeline drawn in the episode's colours, playback controls, audio and subtitle pickers, the sleep timer and the Darken Mac screen switch, and recent files">
-  <img src="docs/screenshots/preview.png" height="420" alt="Hovering the timeline shows a small frame from that point in the episode">
+  <img src="docs/screenshots/player.png" height="420" alt="The Luftbro window while the film Quiet Hours plays on the Apple TV called Living Room: the title and format badges, a timeline drawn in the film's own colours, playback controls, audio and subtitle tiles, the sleep timer and the Darken Mac screen switch, and recent files with time left">
+  <img src="docs/screenshots/preview.png" height="420" alt="The same window with the pointer over the timeline: a small frame from that point in the film floats above it">
   <img src="docs/screenshots/diagnostics.png" height="420" alt="The Diagnostics panel: a summary of how the stream is doing, with throughput, TV buffer, round trip and stalls">
 </p>
 
@@ -52,13 +52,12 @@ doesn't, it finds the intro by matching its sound against the neighbouring
 episodes, where the same theme plays, and the credits by spotting white text on
 black near the end. Space presses the button for its first few seconds. The
 next episode also starts by itself after a countdown, unless you cancel it or
-turn that off in Settings. The
-episode in the pictures has no chapters, so its intro and credits were found
-this way.
+turn that off in Settings. In the
+pictures, the intro was found by its sound and the credits by the picture.
 
 <p align="center">
-  <img src="docs/assets/skip-intro.jpg" width="360" align="top" alt="Night Train S1 · E1 at 4:33, in the intro Luftbro found by its sound, as the file has no chapters: a Skip Intro button with 'or press Space' beside it, and the intro's mark on the timeline just after the playhead">
-  <img src="docs/assets/next-episode.jpg" width="360" align="top" alt="The same episode at 47:11, in the end credits Luftbro found in the picture: an Up Next row for S1 · E2 that says Space plays it, with Not Now and Play buttons">
+  <img src="docs/assets/skip-intro.jpg" width="360" align="top" alt="Slow Orbit S1 · E3 at 4:38, in the intro Luftbro found by its sound: a Skip Intro button with 'or press Space' beside it, and the intro's mark on the timeline just after the playhead">
+  <img src="docs/assets/next-episode.jpg" width="360" align="top" alt="Night Train S1 · E2 at 34:19, in the end credits Luftbro found in the picture: Up next S1 · E3, in 8 s, with Cancel and Play buttons">
 </p>
 
 ### Subtitles synced to the speech
@@ -81,7 +80,7 @@ scenes before you jump to one. Thin marks along the top edge show where the
 intro and the credits are.
 
 <p align="center">
-  <img src="docs/assets/timeline-preview.jpg" width="640" alt="The colour timeline of an episode, bands of its own colours from dark greys to blues and browns, with a small frame from 31:36 floating above the pointer">
+  <img src="docs/assets/timeline-preview.jpg" width="640" alt="The colour timeline of a film, bands of its own colours from dark browns to pale greens and blues, with a small frame from 1:19:27 floating above the pointer">
 </p>
 
 ### Every film looks a little different

@@ -120,7 +120,7 @@ at all.
 
 ## The colour timeline
 
-<img src="screenshots/film.png" width="300" align="right" alt="Another film in Luftbro: its own colour timeline and backdrop">
+<img src="screenshots/film.png" width="300" align="right" alt="The film Quiet Hours in Luftbro, with its own colour timeline and backdrop">
 
 When a file opens, Luftbro grabs a small frame every 10 seconds (keyframes only,
 so a 45-minute episode takes a few seconds) and picks one colour for each frame.
