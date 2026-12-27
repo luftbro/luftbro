@@ -51,6 +51,8 @@ file has chapters for the intro and the credits, Luftbro uses them. When it
 doesn't, it finds the intro by matching its sound against the neighbouring
 episodes, where the same theme plays, and the credits by spotting white text on
 black near the end. Space presses the button for its first few seconds. The
+next episode also starts by itself after a countdown, unless you cancel it or
+turn that off in Settings. The
 episode in the pictures has no chapters, so its intro and credits were found
 this way.
 
@@ -68,7 +70,8 @@ Timing** listens to a few minutes of the audio with the sound classifier
 built into macOS and moves the subtitles to where people are talking ("Subtitles
 moved 2.4 s later"). Subtitles that drift get stretched to fit from start to
 finish ("Subtitles stretched 4.3 % to fit, made for 25 fps"). If it isn't sure,
-it leaves them as they were and says so. H and J nudge them by half a second if you'd rather do it by hand.
+it leaves them as they were and says so. **Fix timing** on the Subtitles tile
+does the same in one click. H and J nudge them by half a second if you'd rather do it by hand.
 
 ### A timeline in the film's colours
 
@@ -83,16 +86,10 @@ intro and the credits are.
 
 ### Every film looks a little different
 
-The window takes its colours from what's playing. The background is a blurred
-frame from the film, and the progress bar and the Resume button take its most
-vivid colour. The picture next to the title is the file's cover art; without
+The background is a blurred frame from the film, with the current scene softly
+behind the title. The picture next to the title is the file's cover art; without
 one, Luftbro reads the opening titles with the OCR built into macOS and shows
 the title card, and failing that the best-looking frame.
-
-<p align="center">
-  <img src="docs/assets/look-night-train.jpg" width="360" alt="An episode of Night Train loaded and ready: blue-grey background, its picture and format badges, its colour timeline and a light blue Resume button">
-  <img src="docs/assets/look-quiet-hours.jpg" width="360" alt="The film Quiet Hours in the same place: an olive-green background, its own picture and timeline, and a green Resume button">
-</p>
 
 ### When it stalls, it says why
 
@@ -141,8 +138,7 @@ the file. Nothing else about you or what you watch leaves your network.
   [OpenSubtitles.com](https://opensubtitles.com), with your own free account
   there.
 - A series remembers your audio, subtitles and subtitle timing from one episode
-  to the next. When an episode ends, the next one of the show starts after a
-  countdown you can cancel, or turn off altogether.
+  to the next.
 - Resume or Start Over, and a list of recent files with how far you got.
 - Playback can move to another Apple TV in the middle of a film, and the Mac
   stays awake while it streams.
@@ -159,7 +155,7 @@ You need a Mac with Apple Silicon (M1 or later) on macOS 14 or later, and an
 Apple TV or a TV with Google Cast on the same network. I've tested it with
 tvOS 26. Without a TV it plays on the Mac. On an Intel Mac you can [build it yourself](docs/building.md).
 
-Download `Luftbro-1.2.dmg` from the
+Download `Luftbro-1.3.dmg` from the
 [latest release](https://github.com/luftbro/luftbro/releases/latest), open it
 and drag Luftbro to Applications. Python and ffmpeg are inside the app, so
 there's nothing else to install.
